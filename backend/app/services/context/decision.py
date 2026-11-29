@@ -200,11 +200,249 @@ def extract_adjudication_facts(
     return facts
 
 
+def _is_itsm_playbook(profile: Dict[str, Any]) -> bool:
+    playbook = profile.get("playbook") or {}
+    routes = {str(r).strip().lower() for r in (playbook.get("routes") or []) if str(r).strip()}
+    itsm_markers = {"escalate", "auto_resolve", "reassign"}
+    if routes & itsm_markers:
+        return True
+    purpose = _norm(profile.get("purpose")).lower()
+    name = _norm(profile.get("name")).lower()
+    return "servicenow" in purpose or "incident" in purpose or "itsm" in name or "servicenow" in name
+
+
+def extract_incident_facts(
+    *,
+    query: str,
+    entities: Optional[List[Dict[str, Any]]] = None,
+    entity_rows: Optional[List[Dict[str, Any]]] = None,
+    answer: str = "",
+) -> Dict[str, Any]:
+    """Pull incident / CMDB / SLA facts from entity rows and answer text."""
+    facts: Dict[str, Any] = {
+        "incident_number": None,
+        "state": None,
+        "priority": None,
+        "major_incident": None,
+        "escalation": None,
+        "cmdb_ci_id": None,
+        "change_id": None,
+        "close_code": None,
+        "hold_reason": None,
+        "made_sla": None,
+        "assignment_group": None,
+        "incident_row_found": False,
+        "sources": [],
+    }
+
+    q = query or ""
+    for m in re.finditer(r"\b(INC\d{5,})\b", q, re.I):
+        facts["incident_number"] = facts["incident_number"] or m.group(1).upper()
+
+    rows: List[Dict[str, Any]] = []
+    for item in entity_rows or []:
+        if isinstance(item, dict) and isinstance(item.get("row"), dict):
+            rows.append(item)
+        elif isinstance(item, dict) and item.get("table"):
+            rows.append({"table": item.get("table"), "row": item})
+
+    for ent in entities or []:
+        if not isinstance(ent, dict):
+            continue
+        table = str(ent.get("table") or "").lower()
+        col = str(ent.get("column") or ent.get("matched_column") or "").lower()
+        val = _norm(ent.get("value") or ent.get("matched_value"))
+        if not val:
+            continue
+        if "incident" in table and col in {"number", "incident_id", "incident_number"}:
+            facts["incident_number"] = facts["incident_number"] or val.upper()
+            facts["incident_row_found"] = True
+            facts["sources"].append("entity:incident_number")
+
+    for item in rows:
+        table = str(item.get("table") or "").lower()
+        row = item.get("row") or {}
+        if "incident" in table:
+            facts["incident_row_found"] = True
+            facts["incident_number"] = facts["incident_number"] or _norm(
+                _row_get(row, "number", "incident_id", "incident_number")
+            ).upper()
+            facts["state"] = facts["state"] or _norm(_row_get(row, "state"))
+            facts["priority"] = facts["priority"] or _norm(_row_get(row, "priority"))
+            major = _row_get(row, "major_incident")
+            if major is not None and facts["major_incident"] is None:
+                if isinstance(major, bool):
+                    facts["major_incident"] = major
+                else:
+                    facts["major_incident"] = str(major).strip().lower() in {"true", "1", "yes"}
+            facts["escalation"] = facts["escalation"] or _norm(_row_get(row, "escalation"))
+            facts["cmdb_ci_id"] = facts["cmdb_ci_id"] or _norm(
+                _row_get(row, "cmdb_ci_id", "ci_id")
+            )
+            facts["change_id"] = facts["change_id"] or _norm(_row_get(row, "change_id"))
+            facts["close_code"] = facts["close_code"] or _norm(_row_get(row, "close_code"))
+            facts["hold_reason"] = facts["hold_reason"] or _norm(_row_get(row, "hold_reason"))
+            facts["made_sla"] = facts["made_sla"] or _norm(_row_get(row, "made_sla"))
+            facts["assignment_group"] = facts["assignment_group"] or _norm(
+                _row_get(row, "assignment_group", "assignment_group_id")
+            )
+            facts["sources"].append("row:incidents")
+        if "escalation" in table:
+            facts["escalation"] = facts["escalation"] or _norm(
+                _row_get(row, "escalation_level", "escalation")
+            )
+            facts["sources"].append("row:escalations")
+
+    text = answer or ""
+    if not facts["state"]:
+        m = re.search(
+            r"\bstate\s*[:=]\s*(New|In Progress|On Hold|Resolved|Closed|Canceled)\b",
+            text,
+            re.I,
+        )
+        if m:
+            facts["state"] = m.group(1)
+            facts["sources"].append("answer:state")
+    if facts["incident_number"] and re.search(
+        re.escape(str(facts["incident_number"])), text, re.I
+    ):
+        facts["incident_row_found"] = facts["incident_row_found"] or bool(facts["state"])
+
+    return facts
+
+
+def resolve_itsm_decision(
+    profile: Dict[str, Any],
+    facts: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Lock escalate|hold|auto_resolve|human_review from incident facts."""
+    playbook = profile.get("playbook") or {}
+    routes = [str(r).strip().lower() for r in (playbook.get("routes") or []) if str(r).strip()]
+    if not routes:
+        routes = ["escalate", "hold", "auto_resolve", "human_review"]
+    default = str(playbook.get("default_route") or "human_review").strip().lower()
+    if default not in routes:
+        default = "human_review" if "human_review" in routes else routes[-1]
+
+    def _ok(route: str) -> str:
+        return route if route in routes else default
+
+    evidence_fields: List[str] = []
+    for key in (
+        "incident_number",
+        "state",
+        "priority",
+        "major_incident",
+        "escalation",
+        "cmdb_ci_id",
+        "change_id",
+        "close_code",
+        "hold_reason",
+        "made_sla",
+        "assignment_group",
+    ):
+        if facts.get(key) not in (None, ""):
+            evidence_fields.append(key)
+
+    found = bool(facts.get("incident_row_found") or facts.get("state"))
+    if not found:
+        return {
+            "decision": _ok("human_review"),
+            "confidence_0_1": 0.35,
+            "evidence_fields": evidence_fields or ["none"],
+            "reasoning_one_line": "Exact incident row missing from evidence — fail closed to human_review.",
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    state = _norm(facts.get("state")).lower()
+    priority = _norm(facts.get("priority"))
+    pri_critical = priority.startswith("1") or priority.upper().startswith("P1")
+    major = bool(facts.get("major_incident"))
+    try:
+        esc_level = int(float(_norm(facts.get("escalation") or "0") or 0))
+    except (TypeError, ValueError):
+        esc_level = 0
+    cmdb = _norm(facts.get("cmdb_ci_id"))
+    change_id = _norm(facts.get("change_id"))
+    close_code = _norm(facts.get("close_code"))
+    hold_reason = _norm(facts.get("hold_reason"))
+    made_sla = _norm(facts.get("made_sla")).lower()
+
+    if state in {"resolved", "closed"} and close_code and change_id:
+        return {
+            "decision": _ok("auto_resolve"),
+            "confidence_0_1": 0.94,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"Incident {facts.get('incident_number')} is {facts.get('state')} with "
+                f"close_code and change {change_id} — auto_resolve."
+            ),
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    if state in {"on hold"} or (state in {"new", "in progress"} and not cmdb):
+        return {
+            "decision": _ok("hold"),
+            "confidence_0_1": 0.91,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"Incident {facts.get('incident_number')} is hold-eligible "
+                f"({facts.get('state')}"
+                + (f"; {hold_reason}" if hold_reason else "")
+                + ("; missing cmdb_ci" if not cmdb else "")
+                + ") — hold."
+            ),
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    if pri_critical and state in {"new", "in progress"} and (major or esc_level >= 1 or made_sla == "false"):
+        return {
+            "decision": _ok("escalate"),
+            "confidence_0_1": 0.95,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"P1 incident {facts.get('incident_number')} open with "
+                f"major/escalation/SLA risk — escalate."
+            ),
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    if pri_critical and state in {"new", "in progress"}:
+        return {
+            "decision": _ok("escalate"),
+            "confidence_0_1": 0.8,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": f"Open P1 incident {facts.get('incident_number')} — escalate.",
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    return {
+        "decision": _ok(default),
+        "confidence_0_1": 0.5,
+        "evidence_fields": evidence_fields or ["incident_number"],
+        "reasoning_one_line": "Incident present but route ambiguous — default human_review.",
+        "resolver": "deterministic",
+        "facts": facts,
+    }
+
+
 def resolve_decision(
     profile: Dict[str, Any],
     facts: Dict[str, Any],
 ) -> Dict[str, Any]:
     """Return a locked decision dict from profile playbook + structured facts."""
+    if _is_itsm_playbook(profile) or facts.get("incident_row_found") or facts.get("incident_number"):
+        # Prefer ITSM when profile or facts look like ServiceNow incidents.
+        if _is_itsm_playbook(profile) or (
+            facts.get("incident_number") and not facts.get("claim_id")
+        ):
+            return resolve_itsm_decision(profile, facts)
+
     playbook = profile.get("playbook") or {}
     routes = [str(r).strip().lower() for r in (playbook.get("routes") or []) if str(r).strip()]
     if not routes:
@@ -383,11 +621,19 @@ def lock_context_decision(
     entities: Optional[List[Dict[str, Any]]] = None,
     entity_rows: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[str, Dict[str, Any]]:
-    facts = extract_adjudication_facts(
-        query=query,
-        entities=entities,
-        entity_rows=entity_rows,
-        answer=answer,
-    )
+    if _is_itsm_playbook(profile) or re.search(r"\bINC\d{5,}\b", query or "", re.I):
+        facts = extract_incident_facts(
+            query=query,
+            entities=entities,
+            entity_rows=entity_rows,
+            answer=answer,
+        )
+    else:
+        facts = extract_adjudication_facts(
+            query=query,
+            entities=entities,
+            entity_rows=entity_rows,
+            answer=answer,
+        )
     resolved = resolve_decision(profile, facts)
     return apply_decision_to_answer(answer, resolved), resolved

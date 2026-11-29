@@ -4586,123 +4586,98 @@ async def create_cost_of_care_fabric():
 
 @router.post("/create-servicenow-incident-fabric", response_model=APIResponse)
 async def create_servicenow_incident_fabric():
-    """Create a ServiceNow-specific incident referential fabric with incident-centric nodes."""
+    """Create a comprehensive ServiceNow Incident Operations fabric.
+
+    Seeds ~420 SN-shaped incidents plus users, groups, CMDB CIs, services,
+    problems, changes, SLAs, and escalations — then enqueues ontology discovery
+    for KG + Context Layer demos (hero INC0010001 / INC0010003 / INC0010042).
+    """
     try:
-        global created_fabrics
+        from app.services.servicenow_incident_seed import (
+            HERO_P1_ESCALATE,
+            HERO_P1_RESOLVED,
+            HERO_P3_HOLD,
+            INCIDENT_COUNT,
+            build_servicenow_incident_tables,
+        )
+
         ts = int(time.time())
         seed_id = uuid.uuid4().hex[:10]
-        fabric_name = "ServiceNow Incident Operations Fabric"
+        fabric_name = "ServiceNow Incident Operations — P1 Escalation Cohort"
         fabric_id = f"fabric_servicenow_incident_{ts}_{seed_id}"
+        weave_domain = normalize_fabric_kind("enterprise")
 
-        incidents = [
-            {"incident_id": "INC0010001", "short_description": "Email service outage", "priority": "P1", "state": "In Progress", "category": "Software", "opened_at": "2026-04-20T09:10:00Z", "assignment_group_id": "GRP001", "caller_user_id": "USR101", "cmdb_ci_id": "CI101", "service_id": "SVC101", "problem_id": "PRB001", "change_id": "CHG1001", "sla_id": "SLA001"},
-            {"incident_id": "INC0010002", "short_description": "VPN intermittent disconnect", "priority": "P2", "state": "In Progress", "category": "Network", "opened_at": "2026-04-20T11:30:00Z", "assignment_group_id": "GRP002", "caller_user_id": "USR102", "cmdb_ci_id": "CI102", "service_id": "SVC102", "problem_id": "PRB002", "change_id": "CHG1002", "sla_id": "SLA002"},
-            {"incident_id": "INC0010003", "short_description": "Claims API latency spike", "priority": "P1", "state": "Resolved", "category": "Application", "opened_at": "2026-04-21T07:40:00Z", "assignment_group_id": "GRP003", "caller_user_id": "USR103", "cmdb_ci_id": "CI103", "service_id": "SVC103", "problem_id": "PRB003", "change_id": "CHG1003", "sla_id": "SLA001"},
+        tables, connection_info = build_servicenow_incident_tables()
+        tags = [
+            "servicenow",
+            "incident",
+            "itsm",
+            "cmdb",
+            "sla",
+            "escalation",
+            "problem-management",
+            "change-management",
+            "context-ready",
+            "data-for-ai",
         ]
-        users = [
-            {"user_id": "USR101", "name": "John Doe", "department": "Claims Ops", "location": "MN"},
-            {"user_id": "USR102", "name": "Jane Doe", "department": "Field Ops", "location": "TX"},
-            {"user_id": "USR103", "name": "Mark Evans", "department": "Digital Claims", "location": "FL"},
-        ]
-        assignment_groups = [
-            {"group_id": "GRP001", "group_name": "Service Desk", "manager": "Alice Johnson"},
-            {"group_id": "GRP002", "group_name": "Network Operations", "manager": "Bob Smith"},
-            {"group_id": "GRP003", "group_name": "App Support", "manager": "Carla Gomez"},
-        ]
-        cmdb_cis = [
-            {"ci_id": "CI101", "ci_name": "email-prod-01", "ci_class": "Mail Server", "environment": "prod"},
-            {"ci_id": "CI102", "ci_name": "vpn-gateway-02", "ci_class": "Network Gateway", "environment": "prod"},
-            {"ci_id": "CI103", "ci_name": "claims-api-prod", "ci_class": "Application Service", "environment": "prod"},
-        ]
-        services = [
-            {"service_id": "SVC101", "service_name": "Messaging Platform", "criticality": "High"},
-            {"service_id": "SVC102", "service_name": "Secure Access", "criticality": "High"},
-            {"service_id": "SVC103", "service_name": "Claims Core API", "criticality": "Critical"},
-        ]
-        problems = [
-            {"problem_id": "PRB001", "title": "Recurring email queue saturation", "root_cause": "Capacity threshold breach"},
-            {"problem_id": "PRB002", "title": "VPN packet loss pattern", "root_cause": "Intermittent ISP route instability"},
-            {"problem_id": "PRB003", "title": "Claims API GC pauses", "root_cause": "Memory pressure from burst traffic"},
-        ]
-        changes = [
-            {"change_id": "CHG1001", "change_type": "Standard", "status": "Implemented", "risk": "Low"},
-            {"change_id": "CHG1002", "change_type": "Normal", "status": "Scheduled", "risk": "Medium"},
-            {"change_id": "CHG1003", "change_type": "Emergency", "status": "Implemented", "risk": "High"},
-        ]
-        slas = [
-            {"sla_id": "SLA001", "sla_name": "P1 Resolution SLA", "target_hours": 4, "breach_risk": "medium"},
-            {"sla_id": "SLA002", "sla_name": "P2 Resolution SLA", "target_hours": 8, "breach_risk": "low"},
-        ]
-
-        relationships = [
-            {"relationship_type": "reported_by", "from_entity": "incident", "from_id": "INC0010001", "to_entity": "user", "to_id": "USR101"},
-            {"relationship_type": "reported_by", "from_entity": "incident", "from_id": "INC0010002", "to_entity": "user", "to_id": "USR102"},
-            {"relationship_type": "reported_by", "from_entity": "incident", "from_id": "INC0010003", "to_entity": "user", "to_id": "USR103"},
-            {"relationship_type": "assigned_to_group", "from_entity": "incident", "from_id": "INC0010001", "to_entity": "assignment_group", "to_id": "GRP001"},
-            {"relationship_type": "assigned_to_group", "from_entity": "incident", "from_id": "INC0010002", "to_entity": "assignment_group", "to_id": "GRP002"},
-            {"relationship_type": "assigned_to_group", "from_entity": "incident", "from_id": "INC0010003", "to_entity": "assignment_group", "to_id": "GRP003"},
-            {"relationship_type": "impacts_ci", "from_entity": "incident", "from_id": "INC0010001", "to_entity": "cmdb_ci", "to_id": "CI101"},
-            {"relationship_type": "impacts_ci", "from_entity": "incident", "from_id": "INC0010002", "to_entity": "cmdb_ci", "to_id": "CI102"},
-            {"relationship_type": "impacts_ci", "from_entity": "incident", "from_id": "INC0010003", "to_entity": "cmdb_ci", "to_id": "CI103"},
-            {"relationship_type": "impacts_service", "from_entity": "cmdb_ci", "from_id": "CI101", "to_entity": "service", "to_id": "SVC101"},
-            {"relationship_type": "impacts_service", "from_entity": "cmdb_ci", "from_id": "CI102", "to_entity": "service", "to_id": "SVC102"},
-            {"relationship_type": "impacts_service", "from_entity": "cmdb_ci", "from_id": "CI103", "to_entity": "service", "to_id": "SVC103"},
-            {"relationship_type": "linked_problem", "from_entity": "incident", "from_id": "INC0010001", "to_entity": "problem", "to_id": "PRB001"},
-            {"relationship_type": "linked_problem", "from_entity": "incident", "from_id": "INC0010002", "to_entity": "problem", "to_id": "PRB002"},
-            {"relationship_type": "linked_problem", "from_entity": "incident", "from_id": "INC0010003", "to_entity": "problem", "to_id": "PRB003"},
-            {"relationship_type": "resolved_by_change", "from_entity": "incident", "from_id": "INC0010001", "to_entity": "change_request", "to_id": "CHG1001"},
-            {"relationship_type": "resolved_by_change", "from_entity": "incident", "from_id": "INC0010002", "to_entity": "change_request", "to_id": "CHG1002"},
-            {"relationship_type": "resolved_by_change", "from_entity": "incident", "from_id": "INC0010003", "to_entity": "change_request", "to_id": "CHG1003"},
-            {"relationship_type": "governed_by_sla", "from_entity": "incident", "from_id": "INC0010001", "to_entity": "sla", "to_id": "SLA001"},
-            {"relationship_type": "governed_by_sla", "from_entity": "incident", "from_id": "INC0010002", "to_entity": "sla", "to_id": "SLA002"},
-            {"relationship_type": "governed_by_sla", "from_entity": "incident", "from_id": "INC0010003", "to_entity": "sla", "to_id": "SLA001"},
-        ]
-
-        tables = {
-            "incidents": incidents,
-            "users": users,
-            "assignment_groups": assignment_groups,
-            "cmdb_cis": cmdb_cis,
-            "services": services,
-            "problems": problems,
-            "changes": changes,
-            "slas": slas,
-            "relationships": relationships,
-        }
+        tags.extend(domain_tags_for_kind(weave_domain))
+        source_counts = {name: len(rows) for name, rows in tables.items()}
         record = {
             "id": fabric_id,
             "name": fabric_name,
-            "source_type": "servicenow",
-            "description": "ServiceNow incident operations fabric profiled through the Release 2.0 pipeline.",
-            "tags": ["servicenow", "incident", "itsm", "cmdb", "problem-management", "change-management", "sla", "reference-architecture"],
-            "connection_info": {"type": "synthetic_servicenow_incident_flow"},
+            "source_type": "database",
+            "description": (
+                f"ServiceNow-shaped ITSM fabric with {INCIDENT_COUNT} incidents. "
+                f"Hero cases: {HERO_P1_ESCALATE} (escalate), {HERO_P1_RESOLVED} (auto_resolve), "
+                f"{HERO_P3_HOLD} (hold). Context Layer ready."
+            ),
+            "tags": tags,
+            "weave_domain": weave_domain,
+            "fabric_kind_label": fabric_kind_label(weave_domain),
+            "connection_info": connection_info,
+            "database_input_mode": "seed",
         }
-        from app.services.fabric_pipeline.pipelines import run_tabular_pipeline
-
-        fabric_data = await run_in_threadpool(
-            run_tabular_pipeline,
-            fabric_id=fabric_id,
-            tables=tables,
-            record=record,
-            source_row_counts={name: len(rows) for name, rows in tables.items()},
-            inputs={"kind": "servicenow_incident"},
-        )
+        try:
+            fabric_data = run_tabular_pipeline(
+                fabric_id=fabric_id,
+                tables=tables,
+                record=record,
+                source_row_counts=source_counts,
+                inputs={"seed": "servicenow_incident"},
+            )
+        except PipelineError as exc:
+            raise _pipeline_http_error(exc) from exc
+        _enqueue_post_fabric_jobs(fabric_id, fabric_data)
 
         return APIResponse(
             success=True,
-            message="ServiceNow incident fabric created successfully",
+            message="ServiceNow incident fabric created; ontology discovery enqueued",
             data={
                 "source_id": fabric_id,
+                "fabric_id": fabric_id,
                 "fabric_name": fabric_name,
-                "rows_imported": fabric_data.get("row_count"),
-                "total_chunks": fabric_data.get("total_chunks"),
-                "table_count": fabric_data.get("table_count"),
-                "status": fabric_data.get("status"),
+                "rows_imported": fabric_data.get("row_count", sum(source_counts.values())),
+                "total_chunks": fabric_data.get("total_chunks", 0),
+                "table_count": len(tables),
+                "incident_count": INCIDENT_COUNT,
+                "hero_incidents": {
+                    "escalate": HERO_P1_ESCALATE,
+                    "auto_resolve": HERO_P1_RESOLVED,
+                    "hold": HERO_P3_HOLD,
+                },
+                "collections": connection_info.get("per_collection"),
+                "ontology_project_id": fabric_data.get("ontology_project_id"),
+                "weave_domain": weave_domain,
                 "model_status": fabric_data.get("model_status"),
+                "pipeline": fabric_data.get("pipeline"),
+                "status": fabric_data.get("status"),
             },
             error=None,
         )
     except Exception as e:
+        import traceback
+
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Failed to create ServiceNow incident fabric: {str(e)}")
 
 

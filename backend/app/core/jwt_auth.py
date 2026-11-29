@@ -81,6 +81,7 @@ def _fabric_id_from_path(path: str) -> Optional[str]:
     if fid in {
         "sources", "stats", "create", "upload", "export", "models",
         "train-ml-models", "distribute-model", "create-servicenow-fabric",
+        "create-servicenow-incident-fabric", "create-cost-of-care-fabric",
         "create-knowledge-fabric", "enrichment", "feedback", "sessions",
     }:
         return None

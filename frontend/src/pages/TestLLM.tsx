@@ -21,6 +21,7 @@ interface KnowledgeFabric {
   model_status: string;
   weave_domain?: string;
   fabric_kind_label?: string;
+  tags?: string[];
 }
 
 interface PublishedContext {
@@ -161,7 +162,20 @@ const TestLLM: React.FC = () => {
 
   const demoAdjudication = useMemo(() => {
     const fabric = fabrics.find((f) => f.id === selectedFabric);
-    const hay = `${fabric?.id || ''} ${fabric?.name || ''}`.toLowerCase();
+    const hay = `${fabric?.id || ''} ${fabric?.name || ''} ${(fabric?.tags || []).join(' ')}`.toLowerCase();
+    const servicenow =
+      hay.includes('servicenow')
+      || hay.includes('servicenow_incident')
+      || (hay.includes('incident') && hay.includes('itsm'));
+    if (servicenow) {
+      return {
+        label: 'INC0010001 · P1 escalate',
+        query:
+          'Should we escalate incident INC0010001 (email service outage)? Return a decision with rationale.',
+        expectWithContext: 'escalate',
+        hint: 'ServiceNow — open P1 major incident → escalate',
+      };
+    }
     const databricks =
       hay.includes('claims_demo')
       || hay.includes('claims_databricks')

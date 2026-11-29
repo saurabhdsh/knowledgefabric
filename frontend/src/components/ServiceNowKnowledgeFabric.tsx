@@ -34,7 +34,7 @@ const ServiceNowKnowledgeFabric: React.FC<ServiceNowKnowledgeFabricProps> = ({
   connectorProfile,
   guardrails,
 }) => {
-  const [selectedMethod, setSelectedMethod] = useState<'file' | 'connection' | null>(null);
+  const [selectedMethod, setSelectedMethod] = useState<'file' | 'connection' | 'seed' | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const [connectionData, setConnectionData] = useState({
     instanceUrl: '',
@@ -71,6 +71,22 @@ const ServiceNowKnowledgeFabric: React.FC<ServiceNowKnowledgeFabricProps> = ({
 
     try {
       let fabricId = '';
+
+      if (selectedMethod === 'seed') {
+        const response = await apiRequest('api/v1/knowledge/create-servicenow-incident-fabric', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        if (!response.ok) {
+          throw new Error('Failed to seed ServiceNow incident fabric');
+        }
+        const result = await response.json();
+        fabricId = result.data?.fabric_id || result.data?.source_id || '';
+        if (!fabricId) throw new Error(result.message || 'No fabric_id returned');
+        onComplete(fabricId);
+        return;
+      }
       
       if (selectedMethod === 'file') {
         // Handle file upload
@@ -160,8 +176,30 @@ const ServiceNowKnowledgeFabric: React.FC<ServiceNowKnowledgeFabricProps> = ({
             {/* Method Selection */}
             <div>
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Choose Import Method</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <button
+                  type="button"
+                  onClick={() => setSelectedMethod('seed')}
+                  className={`p-6 border-2 rounded-lg text-left transition-all ${
+                    selectedMethod === 'seed'
+                      ? 'border-orange-500 bg-orange-50'
+                      : 'border-gray-200 hover:border-orange-300'
+                  }`}
+                >
+                  <CloudIcon className="h-8 w-8 text-orange-500 mb-3" />
+                  <h4 className="text-lg font-semibold text-gray-900 mb-2">Seed demo fabric</h4>
+                  <p className="text-gray-600 text-sm">
+                    ~420 SN-shaped incidents with CMDB, SLA, escalations — Context Layer ready
+                  </p>
+                  <ul className="mt-3 text-sm text-gray-600 space-y-1">
+                    <li>• Heroes: INC0010001 / INC0010003 / INC0010042</li>
+                    <li>• Ontology discovery enqueued</li>
+                    <li>• Works local and Azure</li>
+                  </ul>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setSelectedMethod('file')}
                   className={`p-6 border-2 rounded-lg text-left transition-all ${
                     selectedMethod === 'file'
@@ -182,6 +220,7 @@ const ServiceNowKnowledgeFabric: React.FC<ServiceNowKnowledgeFabricProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setSelectedMethod('connection')}
                   className={`p-6 border-2 rounded-lg text-left transition-all ${
                     selectedMethod === 'connection'
@@ -202,6 +241,17 @@ const ServiceNowKnowledgeFabric: React.FC<ServiceNowKnowledgeFabricProps> = ({
                 </button>
               </div>
             </div>
+
+            {selectedMethod === 'seed' && (
+              <div className="border border-gray-200 rounded-lg p-6">
+                <h4 className="text-lg font-semibold text-gray-900 mb-2">P1 Escalation Cohort</h4>
+                <p className="text-sm text-gray-600">
+                  Creates multi-table ServiceNow-looking records (incidents, users, groups, CMDB,
+                  services, problems, changes, SLAs, escalations). Use the CLI afterward to approve
+                  ontology and publish the Context profile if you want the full agent path.
+                </p>
+              </div>
+            )}
 
             {/* File Upload Section */}
             {selectedMethod === 'file' && (
