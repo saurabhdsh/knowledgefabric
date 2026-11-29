@@ -45,18 +45,15 @@ class Settings(BaseSettings):
         "1", "true", "yes",
     )
     GRAPH_STORAGE_BACKEND: str = os.environ.get("GRAPH_STORAGE_BACKEND", "postgres")
-    # Phase 2 — sampled instance nodes persisted with the canonical graph.
-    # Keep this small: large ITSM/claims seeds + per-row ORM inserts previously
-    # made "Build Graph" appear stuck at 30% and saturated local/AZ VMs.
-    INSTANCE_GRAPH_PER_TABLE_LIMIT: int = int(os.environ.get("INSTANCE_GRAPH_PER_TABLE_LIMIT", "8"))
+    # Phase 2 — sampled instance nodes persisted with the canonical graph
+    INSTANCE_GRAPH_PER_TABLE_LIMIT: int = int(os.environ.get("INSTANCE_GRAPH_PER_TABLE_LIMIT", "20"))
     INSTANCE_GRAPH_ENABLED: bool = os.environ.get("INSTANCE_GRAPH_ENABLED", "true").lower() in (
         "1", "true", "yes", "on",
     )
-    # Meta / edge-list tables explode sampling and are not useful as instances.
-    INSTANCE_GRAPH_SKIP_TABLES: str = os.environ.get(
-        "INSTANCE_GRAPH_SKIP_TABLES",
-        "relationships,relationship,edges,links",
-    )
+    # Optional comma-separated table names to omit from Phase-2 instance sampling only.
+    # Empty by default so KG build logic matches the prior behavior; set e.g.
+    # INSTANCE_GRAPH_SKIP_TABLES=relationships to speed large ITSM seeds.
+    INSTANCE_GRAPH_SKIP_TABLES: str = os.environ.get("INSTANCE_GRAPH_SKIP_TABLES", "")
     NEO4J_URI: Optional[str] = os.environ.get("NEO4J_URI")
     NEO4J_USER: Optional[str] = os.environ.get("NEO4J_USER", "neo4j")
     NEO4J_PASSWORD: Optional[str] = os.environ.get("NEO4J_PASSWORD")
