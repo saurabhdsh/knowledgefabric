@@ -51,6 +51,27 @@ class InstanceMaterializationService:
         if not profile or not profile.get("tables"):
             return [], []
 
+        skip = {
+            t.strip().lower()
+            for t in str(getattr(settings, "INSTANCE_GRAPH_SKIP_TABLES", "") or "").split(",")
+            if t.strip()
+        }
+        if skip:
+            profile = {
+                **profile,
+                "tables": [
+                    t for t in profile["tables"]
+                    if str(t.get("name") or "").strip().lower() not in skip
+                ],
+                "foreign_keys": [
+                    fk for fk in (profile.get("foreign_keys") or [])
+                    if str(fk.get("from_table") or "").strip().lower() not in skip
+                    and str(fk.get("to_table") or "").strip().lower() not in skip
+                ],
+            }
+            if not profile["tables"]:
+                return [], []
+
         limit = int(per_table_limit if per_table_limit is not None else settings.INSTANCE_GRAPH_PER_TABLE_LIMIT)
         live = build_profile_graph(fabric, profile, table_store, per_table_limit=limit)
 

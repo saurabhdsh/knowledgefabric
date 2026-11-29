@@ -90,10 +90,20 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--username", default="Saurabh")
     parser.add_argument("--password", default="admin123")
-    parser.add_argument("--skip-graph", action="store_true")
+    parser.add_argument(
+        "--with-graph",
+        action="store_true",
+        help="Approve ontology AND wait for canonical graph build (slow on large fabrics).",
+    )
+    parser.add_argument(
+        "--skip-graph",
+        action="store_true",
+        help="Deprecated alias: graph is skipped by default; use --with-graph to enable.",
+    )
     parser.add_argument("--skip-context", action="store_true")
     args = parser.parse_args()
     base = args.base_url.rstrip("/")
+    build_graph = bool(args.with_graph) and not bool(args.skip_graph)
 
     # Import template from repo (works when run from Knowledge-Fabric root)
     sys.path.insert(0, "backend")
@@ -155,16 +165,18 @@ def main() -> int:
     if not version_id:
         raise RuntimeError(f"No ontology version found for project {project_id}")
     print(f"Approving ontology version {version_id}...")
+    if not build_graph:
+        print("Skipping canonical graph build by default (use --with-graph to enable).")
     approved = _request(
         "POST",
         f"{base}/api/v1/graph/ontology/versions/{version_id}/approve",
         token=token,
-        body={"approved_by": "servicenow_incident_seed", "trigger_graph_build": not args.skip_graph},
+        body={"approved_by": "servicenow_incident_seed", "trigger_graph_build": build_graph},
         timeout=120,
     )
     print(json.dumps(approved.get("data") or approved, indent=2))
     graph_job = (approved.get("data") or {}).get("graph_build_job_id")
-    if graph_job and not args.skip_graph:
+    if graph_job and build_graph:
         print("Waiting for graph build...")
         wait_job(base, token, graph_job)
 

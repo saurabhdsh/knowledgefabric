@@ -151,10 +151,15 @@ class JobWorker:
             return
 
         job_service.update(job["id"], progress_percent=30.0)
+
+        def _on_progress(pct: float, _message: str) -> None:
+            job_service.update(job["id"], progress_percent=min(float(pct), 99.0))
+
         result = graph_materialization_service.materialize(
             fabric_id=fabric_id,
             ontology_version_id=version_id,
             storage_backend=config.get("storage_backend") or settings.GRAPH_STORAGE_BACKEND,
+            on_progress=_on_progress,
         )
         job_service.update(job["id"], status="ready", progress_percent=100.0, result=result)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from app.core.config import settings
 from app.models.ontology import OntologyElementStatus
@@ -14,6 +14,8 @@ from app.services.platform.fabric_store import fabric_store
 
 logger = logging.getLogger(__name__)
 
+ProgressCb = Optional[Callable[[float, str], None]]
+
 
 class GraphMaterializationService:
     def materialize(
@@ -21,8 +23,17 @@ class GraphMaterializationService:
         fabric_id: str,
         ontology_version_id: str,
         storage_backend: Optional[str] = None,
+        on_progress: ProgressCb = None,
     ) -> Dict[str, Any]:
+        def _progress(pct: float, message: str) -> None:
+            if on_progress:
+                try:
+                    on_progress(pct, message)
+                except Exception:
+                    logger.debug("graph materialize progress callback failed", exc_info=True)
+
         backend = (storage_backend or settings.GRAPH_STORAGE_BACKEND or "postgres").lower()
+        _progress(32.0, "Loading ontology version")
         version = ontology_db_repository.get_version(ontology_version_id)
         if not version:
             raise ValueError(f"Ontology version not found: {ontology_version_id}")
@@ -37,6 +48,7 @@ class GraphMaterializationService:
             and r.source_class_id and r.target_class_id
         ]
 
+        _progress(40.0, f"Building {len(approved_classes)} class nodes")
         class_to_node: Dict[str, str] = {}
         nodes: List[Dict[str, Any]] = []
         for c in approved_classes:
@@ -98,15 +110,18 @@ class GraphMaterializationService:
             })
 
         fabric = fabric_store.get(fabric_id) or {"id": fabric_id}
+        _progress(55.0, "Sampling instance nodes from fabric tables")
         instance_nodes, instance_edges = instance_materialization_service.build_instance_payload(
             fabric, class_nodes=nodes,
         )
         nodes.extend(instance_nodes)
         edges.extend(instance_edges)
 
+        _progress(70.0, f"Persisting graph ({len(nodes)} nodes, {len(edges)} edges)")
         graph_store.clear_fabric_version(fabric_id, ontology_version_id)
         counts = graph_store.insert_graph(fabric_id, ontology_version_id, nodes, edges)
         export_uris: Dict[str, Any] = {}
+        _progress(90.0, "Recording build run")
 
         if backend in ("neo4j", "all"):
             from app.services.graph.adapters.neo4j_adapter import neo4j_adapter

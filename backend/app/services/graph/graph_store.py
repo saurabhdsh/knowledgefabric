@@ -41,47 +41,53 @@ class GraphStore:
         edges: List[Dict[str, Any]],
     ) -> Dict[str, int]:
         node_ids = {str(n["id"]) for n in nodes if n.get("id")}
+        node_rows = [
+            {
+                "id": n["id"],
+                "fabric_id": fabric_id,
+                "ontology_class_id": n.get("ontology_class_id"),
+                "ontology_version_id": ontology_version_id,
+                "label": n["label"],
+                "normalized_name": n["normalized_name"],
+                "properties": n.get("properties") or {},
+                "source_table": n.get("source_table"),
+                "source_column": n.get("source_column"),
+            }
+            for n in nodes
+            if n.get("id")
+        ]
+        edge_rows = []
+        for e in edges:
+            src = str(e.get("source_node_id") or "")
+            tgt = str(e.get("target_node_id") or "")
+            # Drop missing endpoints and accidental self-loops (FK-style
+            # "references_X" often points a class at itself when source/target
+            # class ids were resolved incorrectly).
+            if src not in node_ids or tgt not in node_ids or src == tgt:
+                continue
+            edge_rows.append(
+                {
+                    "id": e["id"],
+                    "fabric_id": fabric_id,
+                    "source_node_id": src,
+                    "target_node_id": tgt,
+                    "relationship_type": e["relationship_type"],
+                    "ontology_version_id": ontology_version_id,
+                    "properties": e.get("properties") or {},
+                    "confidence": float(e.get("confidence", 1.0)),
+                    "evidence_refs": e.get("evidence_refs") or [],
+                }
+            )
+
+        # Bulk insert — row-by-row add/flush was saturating local + AZ on large fabrics.
+        batch = 500
         with db_session() as session:
-            for n in nodes:
-                session.add(
-                    GraphNodeRecord(
-                        id=n["id"],
-                        fabric_id=fabric_id,
-                        ontology_class_id=n.get("ontology_class_id"),
-                        ontology_version_id=ontology_version_id,
-                        label=n["label"],
-                        normalized_name=n["normalized_name"],
-                        properties=n.get("properties") or {},
-                        source_table=n.get("source_table"),
-                        source_column=n.get("source_column"),
-                    )
-                )
-            # autoflush is off — nodes must hit the table before edge FKs validate.
+            for i in range(0, len(node_rows), batch):
+                session.bulk_insert_mappings(GraphNodeRecord, node_rows[i : i + batch])
             session.flush()
-            kept_edges = 0
-            for e in edges:
-                src = str(e.get("source_node_id") or "")
-                tgt = str(e.get("target_node_id") or "")
-                # Drop missing endpoints and accidental self-loops (FK-style
-                # "references_X" often points a class at itself when source/target
-                # class ids were resolved incorrectly).
-                if src not in node_ids or tgt not in node_ids or src == tgt:
-                    continue
-                session.add(
-                    GraphEdgeRecord(
-                        id=e["id"],
-                        fabric_id=fabric_id,
-                        source_node_id=src,
-                        target_node_id=tgt,
-                        relationship_type=e["relationship_type"],
-                        ontology_version_id=ontology_version_id,
-                        properties=e.get("properties") or {},
-                        confidence=float(e.get("confidence", 1.0)),
-                        evidence_refs=e.get("evidence_refs") or [],
-                    )
-                )
-                kept_edges += 1
-        return {"node_count": len(nodes), "edge_count": kept_edges}
+            for i in range(0, len(edge_rows), batch):
+                session.bulk_insert_mappings(GraphEdgeRecord, edge_rows[i : i + batch])
+        return {"node_count": len(node_rows), "edge_count": len(edge_rows)}
 
     def record_build_run(
         self,
