@@ -124,17 +124,38 @@ def get_profile(context_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _looks_like_itsm(*, name: str, purpose: str, fabric_name: str = "") -> bool:
+    hay = f"{name} {purpose} {fabric_name}".lower()
+    return any(
+        token in hay
+        for token in ("servicenow", "incident", "itsm", "escalation", "cmdb")
+    )
+
+
 def create_profile(payload: Dict[str, Any]) -> Dict[str, Any]:
     name = str(payload.get("name") or "Untitled context")
     fabric_id = str(payload.get("fabric_id") or payload.get("primary_fabric_id") or "")
     if not fabric_id:
         raise ValueError("fabric_id is required to attach a knowledge fabric")
+    fabric_name = str(payload.get("fabric_name") or "")
+    purpose = str(payload.get("purpose") or "")
     profile = empty_profile(
         name=name,
         fabric_id=fabric_id,
-        fabric_name=str(payload.get("fabric_name") or ""),
-        purpose=str(payload.get("purpose") or ""),
+        fabric_name=fabric_name,
+        purpose=purpose,
     )
+    # Seed ITSM routes when the fabric/name is ServiceNow-shaped so UI create
+    # does not leave claims pay/deny defaults that remap escalate → human_review.
+    if _looks_like_itsm(name=name, purpose=purpose, fabric_name=fabric_name):
+        profile["playbook"] = {
+            "routes": ["escalate", "hold", "auto_resolve", "human_review"],
+            "default_route": "human_review",
+            "notes": profile.get("playbook", {}).get("notes") or "",
+        }
+        schema = dict(profile.get("decision_schema") or {})
+        schema["decisions"] = ["escalate", "hold", "auto_resolve", "human_review"]
+        profile["decision_schema"] = schema
     for key in (
         "ontology_project_id",
         "ontology_version_id",
@@ -272,8 +293,9 @@ def render_decision_system_addendum(profile: Dict[str, Any]) -> str:
         "- confidence_0_1: <0-1 number>\n"
         "- evidence_fields: <comma-separated fabric fields or record keys you used>\n"
         "- reasoning_one_line: <one sentence>\n"
-        "- Do NOT invent claim, member, plan, amount, or status fields that are absent from evidence.\n"
+        "- Do NOT invent record fields (claim/member/plan OR incident/CI/SLA) that are absent from evidence.\n"
         "- Prefer exact RECORD LOOKUP / table rows over narrative summaries when deciding.\n"
+        "- Do NOT remap routes (e.g. never say escalate 'maps to pay'). Use the playbook routes verbatim.\n"
     )
 
 

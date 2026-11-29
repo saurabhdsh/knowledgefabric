@@ -311,6 +311,10 @@ def extract_incident_facts(
     return facts
 
 
+_ITSM_ROUTES = ("escalate", "hold", "auto_resolve", "human_review")
+_CLAIMS_ROUTES = frozenset({"pay", "deny", "hold", "human_review"})
+
+
 def resolve_itsm_decision(
     profile: Dict[str, Any],
     facts: Dict[str, Any],
@@ -318,14 +322,26 @@ def resolve_itsm_decision(
     """Lock escalate|hold|auto_resolve|human_review from incident facts."""
     playbook = profile.get("playbook") or {}
     routes = [str(r).strip().lower() for r in (playbook.get("routes") or []) if str(r).strip()]
-    if not routes:
-        routes = ["escalate", "hold", "auto_resolve", "human_review"]
+    # UI "Create context" still seeds claims routes (pay/deny/…). If this is an
+    # ITSM profile, never coerce escalate → human_review just because pay/deny
+    # were left as the playbook defaults.
+    route_set = set(routes)
+    claims_defaults_only = bool(route_set) and route_set <= _CLAIMS_ROUTES and not (
+        route_set & {"escalate", "auto_resolve", "reassign"}
+    )
+    if not routes or claims_defaults_only:
+        routes = list(_ITSM_ROUTES)
     default = str(playbook.get("default_route") or "human_review").strip().lower()
-    if default not in routes:
+    if default not in routes or default in {"pay", "deny"}:
         default = "human_review" if "human_review" in routes else routes[-1]
 
     def _ok(route: str) -> str:
-        return route if route in routes else default
+        if route in routes:
+            return route
+        # Keep the intended ITSM decision even if the saved playbook omitted it.
+        if route in _ITSM_ROUTES:
+            return route
+        return default
 
     evidence_fields: List[str] = []
     for key in (

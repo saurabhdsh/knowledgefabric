@@ -82,7 +82,9 @@ function splitScientificSections(markdown: string): Array<{ title: string; body:
 
 function decisionTone(decision?: string): string {
   const d = String(decision || '').toLowerCase();
-  if (d === 'pay') return 'bg-[rgba(62,207,155,0.12)] text-[#9af0ca] border-[rgba(62,207,155,0.35)]';
+  if (d === 'pay' || d === 'escalate' || d === 'auto_resolve') {
+    return 'bg-[rgba(62,207,155,0.12)] text-[#9af0ca] border-[rgba(62,207,155,0.35)]';
+  }
   if (d === 'deny') return 'bg-[rgba(240,137,132,0.12)] text-[#f3b4b0] border-[rgba(240,137,132,0.35)]';
   if (d === 'hold') return 'bg-[rgba(251,191,36,0.12)] text-[#fcd34d] border-[rgba(251,191,36,0.35)]';
   if (d === 'human_review') return 'bg-[rgba(155,139,212,0.14)] text-[#d7cff5] border-[rgba(155,139,212,0.35)]';
