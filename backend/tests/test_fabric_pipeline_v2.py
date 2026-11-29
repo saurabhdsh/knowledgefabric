@@ -173,6 +173,39 @@ def test_profiler_finds_keys(profile):
     }
 
 
+def test_build_profile_graph_skips_self_fk_sample_explosion(tmp_path):
+    """Self-referential FKs must not make instance sampling diverge (ServiceNow hang)."""
+    from app.services.fabric_pipeline.graph import build_profile_graph
+
+    rows = [
+        {"incident_id": f"ID{i}", "number": f"INC{i:04d}", "parent_number": f"INC{max(i - 1, 1):04d}"}
+        for i in range(1, 31)
+    ]
+    dataset = {"incidents": rows, "relationships": [
+        {"id": str(i), "src": f"INC{i:04d}", "dst": f"INC{i+1:04d}"} for i in range(1, 20)
+    ]}
+    profile = tabular_profiler.profile_tables(dataset)
+    assign_sql_names(profile)
+    # Inject the same-table FK the SN profiler accepted (incident_id → number).
+    profile.setdefault("foreign_keys", []).append({
+        "from_table": "incidents",
+        "from_column": "incident_id",
+        "to_table": "incidents",
+        "to_column": "number",
+        "overlap": 1.0,
+        "confidence": 0.5,
+        "matched_values": 1,
+        "cardinality": "many-to-one",
+        "evidence": "test-self-fk",
+    })
+    store = TableStore(str(tmp_path / "tables"))
+    store.build("fab_self_fk", dataset, profile)
+    graph = build_profile_graph({"id": "fab_self_fk", "name": "self-fk"}, profile, store, per_table_limit=10)
+    assert graph["node_count"] < 80
+    assert graph["edge_count"] < 200
+    assert all(n.get("group") != "relationships" for n in graph["nodes"] if n.get("type") == "entity")
+
+
 def test_profiler_finds_foreign_keys_by_value_overlap(profile):
     fks = {(f["from_table"], f["from_column"]): (f["to_table"], f["to_column"]) for f in profile["foreign_keys"]}
     assert fks[("claims", "member_id")] == ("members", "member_id")

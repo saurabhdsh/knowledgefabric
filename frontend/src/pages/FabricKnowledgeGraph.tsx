@@ -317,6 +317,7 @@ const FabricKnowledgeGraph: React.FC = () => {
   const [fabricDetails, setFabricDetails] = useState<FabricDetails | null>(null);
   const [analytics, setAnalytics] = useState<GraphAnalytics | null>(null);
   const [llmInsight, setLlmInsight] = useState<LLMInsight | null>(null);
+  const [llmInsightLoading, setLlmInsightLoading] = useState(false);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [showMentions, setShowMentions] = useState(true);
   const [showRelated, setShowRelated] = useState(true);
@@ -365,9 +366,12 @@ const FabricKnowledgeGraph: React.FC = () => {
       setError(null);
       setSelectedNode(null);
       setSelectedEdge(null);
+      setLlmInsight(null);
+      setLlmInsightLoading(true);
       const viewParam = activeView && activeView !== 'auto' ? `&view=${encodeURIComponent(activeView)}` : '';
+      // Fast path: render the graph without waiting on the LLM briefing.
       const response = await apiRequest(
-        `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=true${viewParam}`
+        `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=false${viewParam}`
       );
       if (response.status === 401) {
         throw new Error('Session expired after a long fabric create. Sign in again, then reopen this fabric from Available Fabrics.');
@@ -394,11 +398,31 @@ const FabricKnowledgeGraph: React.FC = () => {
       // Reflect the server-chosen view on first load without re-fetching.
       setActiveView((prev) => (prev === 'auto' ? normalized.activeView || 'data' : prev));
       setAnalytics((data.analytics as GraphAnalytics) || null);
-      setLlmInsight((data.llm_insight as LLMInsight) || null);
       setFabricDetails((data.fabric_details as FabricDetails) || null);
+      setLoading(false);
+
+      // Second pass: Key Insights briefing (runs in API threadpool; does not block Fabrics).
+      try {
+        const insightRes = await apiRequest(
+          `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=true${viewParam}`
+        );
+        if (insightRes.ok) {
+          const insightPayload = await insightRes.json();
+          if (insightPayload?.success) {
+            setLlmInsight((insightPayload.data?.llm_insight as LLMInsight) || null);
+          }
+        }
+      } catch {
+        setLlmInsight({
+          generated: false,
+          summary: 'Could not generate LLM insight for this graph.',
+        });
+      } finally {
+        setLlmInsightLoading(false);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load graph');
-    } finally {
+      setLlmInsightLoading(false);
       setLoading(false);
     }
   }, [fabricId, activeView]);
@@ -1404,7 +1428,9 @@ const FabricKnowledgeGraph: React.FC = () => {
               </div>
               <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Key Insights</h3>
               <div className="mt-3 max-h-[320px] overflow-auto text-[13px] leading-relaxed text-[#d5deea]">
-                {renderLlmGraphInsight(llmInsight?.summary || 'No insight available yet.')}
+                {llmInsightLoading && !llmInsight?.generated
+                  ? 'Generating insights…'
+                  : renderLlmGraphInsight(llmInsight?.summary || 'No insight available yet.')}
               </div>
             </section>
 

@@ -3886,10 +3886,139 @@ def _normalize_graph_edges(graph_data: Dict[str, Any]) -> None:
             edge["relation"] = edge.get("label") or edge.get("type") or "related"
 
 
+def _assemble_fabric_knowledge_graph(
+    fabric: Dict[str, Any],
+    *,
+    include_llm: bool = False,
+    view: Optional[str] = None,
+) -> Dict[str, Any]:
+    """CPU/IO-heavy graph assembly — must not run on the asyncio event loop."""
+    fabric_id = str(fabric.get("id") or "")
+    version_id = fabric.get("approved_ontology_version_id")
+    canonical_raw = graph_store.get_graph_payload(fabric_id, version_id) if version_id else {"node_count": 0}
+    has_ontology = int(canonical_raw.get("node_count") or 0) > 0
+    has_codebase = (
+        fabric.get("source_type") == "codebase"
+        and bool((fabric.get("code_graph") or {}).get("nodes"))
+    )
+    data_graph = None if has_codebase else _build_data_graph(fabric)
+    has_data = bool(data_graph) and data_graph.get("graph_type") not in (None, "exploratory")
+
+    available: List[Dict[str, Any]] = []
+    if has_data:
+        available.append({
+            "id": "data",
+            "label": "Data (profile / schema)",
+            "graph_type": data_graph.get("graph_type"),
+            "node_count": data_graph.get("node_count"),
+            "edge_count": data_graph.get("edge_count"),
+        })
+    if has_ontology:
+        available.append({
+            "id": "ontology",
+            "label": "Ontology (approved classes)",
+            "graph_type": "canonical",
+            "node_count": canonical_raw.get("node_count"),
+            "edge_count": canonical_raw.get("edge_count"),
+        })
+    if has_codebase:
+        available.append({
+            "id": "codebase",
+            "label": "Code structure",
+            "graph_type": "codebase",
+            "node_count": len((fabric.get("code_graph") or {}).get("nodes") or []),
+        })
+
+    choice = (view or "auto").strip().lower()
+    if choice == "auto":
+        if has_data:
+            choice = "data"
+        elif has_ontology:
+            choice = "ontology"
+        elif has_codebase:
+            choice = "codebase"
+        else:
+            choice = "exploratory"
+
+    if choice == "ontology" and has_ontology:
+        graph_data = _canonical_graph_payload(fabric, canonical_raw)
+    elif choice == "codebase" and has_codebase:
+        graph_data = _codebase_graph_payload(fabric)
+    elif choice == "data" and data_graph is not None:
+        graph_data = data_graph
+    elif has_data:
+        graph_data = data_graph
+    elif has_ontology:
+        graph_data = _canonical_graph_payload(fabric, canonical_raw)
+    elif has_codebase:
+        graph_data = _codebase_graph_payload(fabric)
+    else:
+        reason = "No measured table profile and no approved ontology graph are available for this fabric"
+        graph_data = _exploratory_graph_payload(fabric, reason=reason)
+        available.append({
+            "id": "exploratory",
+            "label": "Exploratory (co-occurrence)",
+            "graph_type": "exploratory",
+            "node_count": graph_data.get("node_count"),
+        })
+
+    if graph_data.get("node_count", 1) <= 1 and str(fabric.get("source_type", "")).startswith("servicenow"):
+        structured_graph = _build_structured_servicenow_graph(fabric)
+        if structured_graph:
+            graph_data = structured_graph
+
+    _normalize_graph_edges(graph_data)
+    analytics = _build_graph_analytics(graph_data)
+    llm_insight = (
+        _generate_graph_llm_insight(
+            fabric.get("name", fabric_id), analytics, fabric=fabric, graph_data=graph_data,
+        )
+        if include_llm
+        else {"generated": False, "summary": "LLM insight generation disabled for this request."}
+    )
+
+    graph_data["analytics"] = analytics
+    graph_data["llm_insight"] = llm_insight
+    graph_data["available_views"] = available
+    graph_data["active_view"] = (
+        "ontology" if graph_data.get("graph_type") == "canonical"
+        else "codebase" if graph_data.get("graph_type") == "codebase"
+        else "exploratory" if graph_data.get("graph_type") == "exploratory"
+        else "data"
+    )
+    graph_data["fabric_details"] = {
+        "id": fabric.get("id"),
+        "name": fabric.get("name"),
+        "source_type": fabric.get("source_type"),
+        "status": fabric.get("status"),
+        "model_status": fabric.get("model_status"),
+        "document_count": fabric.get("document_count", 0),
+        "total_chunks": fabric.get("total_chunks", 0),
+        "row_count": fabric.get("row_count"),
+        "table_count": fabric.get("table_count"),
+        "pipeline_version": fabric.get("pipeline_version"),
+        "created_at": fabric.get("created_at"),
+        "updated_at": fabric.get("updated_at"),
+        "description": fabric.get("description", ""),
+        "tags": fabric.get("tags", []),
+        "weave_domain": normalize_fabric_kind(fabric.get("weave_domain")),
+        "fabric_kind_label": fabric_kind_label(fabric.get("weave_domain")),
+        "connector_profile": fabric.get("connector_profile"),
+        "ontology_project_id": fabric.get("ontology_project_id"),
+        "approved_ontology_version_id": fabric.get("approved_ontology_version_id"),
+        "guardrails": fabric.get("guardrails"),
+        "discovery_summary": fabric.get("discovery_summary"),
+        "migration_blueprint": fabric.get("migration_blueprint"),
+        "codebase": fabric.get("codebase"),
+        "has_table_store": bool(table_store.exists(fabric_id)),
+    }
+    return graph_data
+
+
 @router.get("/{fabric_id}/knowledge-graph", response_model=APIResponse)
 async def get_fabric_knowledge_graph(
     fabric_id: str,
-    include_llm: bool = True,
+    include_llm: bool = False,
     view: Optional[str] = None,
 ):
     """Return the knowledge graph for a fabric.
@@ -3901,132 +4030,21 @@ async def get_fabric_knowledge_graph(
     - ``codebase`` — structural code graph
     - ``auto`` / omitted — prefer data when available, else ontology, else codebase,
       else exploratory (documents only)
+
+    Heavy work runs in a threadpool so Fabrics/login stay responsive while a
+    large ServiceNow/claims graph is assembling.
     """
     try:
         fabric = user_fabric(fabric_id)
         if not fabric:
             return APIResponse(success=False, message="Knowledge fabric not found", data=None, error="Fabric not found")
 
-        version_id = fabric.get("approved_ontology_version_id")
-        canonical_raw = graph_store.get_graph_payload(fabric_id, version_id) if version_id else {"node_count": 0}
-        has_ontology = int(canonical_raw.get("node_count") or 0) > 0
-        has_codebase = (
-            fabric.get("source_type") == "codebase"
-            and bool((fabric.get("code_graph") or {}).get("nodes"))
+        graph_data = await run_in_threadpool(
+            _assemble_fabric_knowledge_graph,
+            fabric,
+            include_llm=include_llm,
+            view=view,
         )
-        data_graph = None if has_codebase else _build_data_graph(fabric)
-        has_data = bool(data_graph) and data_graph.get("graph_type") not in (None, "exploratory")
-
-        available: List[Dict[str, Any]] = []
-        if has_data:
-            available.append({
-                "id": "data",
-                "label": "Data (profile / schema)",
-                "graph_type": data_graph.get("graph_type"),
-                "node_count": data_graph.get("node_count"),
-                "edge_count": data_graph.get("edge_count"),
-            })
-        if has_ontology:
-            available.append({
-                "id": "ontology",
-                "label": "Ontology (approved classes)",
-                "graph_type": "canonical",
-                "node_count": canonical_raw.get("node_count"),
-                "edge_count": canonical_raw.get("edge_count"),
-            })
-        if has_codebase:
-            available.append({
-                "id": "codebase",
-                "label": "Code structure",
-                "graph_type": "codebase",
-                "node_count": len((fabric.get("code_graph") or {}).get("nodes") or []),
-            })
-
-        choice = (view or "auto").strip().lower()
-        if choice == "auto":
-            if has_data:
-                choice = "data"
-            elif has_ontology:
-                choice = "ontology"
-            elif has_codebase:
-                choice = "codebase"
-            else:
-                choice = "exploratory"
-
-        if choice == "ontology" and has_ontology:
-            graph_data = _canonical_graph_payload(fabric, canonical_raw)
-        elif choice == "codebase" and has_codebase:
-            graph_data = _codebase_graph_payload(fabric)
-        elif choice == "data" and data_graph is not None:
-            graph_data = data_graph
-        elif has_data:
-            graph_data = data_graph
-        elif has_ontology:
-            graph_data = _canonical_graph_payload(fabric, canonical_raw)
-        elif has_codebase:
-            graph_data = _codebase_graph_payload(fabric)
-        else:
-            # Documents / PDFs without a table store: exploratory is honest only here.
-            reason = "No measured table profile and no approved ontology graph are available for this fabric"
-            graph_data = _exploratory_graph_payload(fabric, reason=reason)
-            available.append({
-                "id": "exploratory",
-                "label": "Exploratory (co-occurrence)",
-                "graph_type": "exploratory",
-                "node_count": graph_data.get("node_count"),
-            })
-
-        if graph_data.get("node_count", 1) <= 1 and str(fabric.get("source_type", "")).startswith("servicenow"):
-            structured_graph = _build_structured_servicenow_graph(fabric)
-            if structured_graph:
-                graph_data = structured_graph
-
-        _normalize_graph_edges(graph_data)
-        analytics = _build_graph_analytics(graph_data)
-        llm_insight = (
-            _generate_graph_llm_insight(
-                fabric.get("name", fabric_id), analytics, fabric=fabric, graph_data=graph_data,
-            )
-            if include_llm
-            else {"generated": False, "summary": "LLM insight generation disabled for this request."}
-        )
-
-        graph_data["analytics"] = analytics
-        graph_data["llm_insight"] = llm_insight
-        graph_data["available_views"] = available
-        graph_data["active_view"] = (
-            "ontology" if graph_data.get("graph_type") == "canonical"
-            else "codebase" if graph_data.get("graph_type") == "codebase"
-            else "exploratory" if graph_data.get("graph_type") == "exploratory"
-            else "data"
-        )
-        graph_data["fabric_details"] = {
-            "id": fabric.get("id"),
-            "name": fabric.get("name"),
-            "source_type": fabric.get("source_type"),
-            "status": fabric.get("status"),
-            "model_status": fabric.get("model_status"),
-            "document_count": fabric.get("document_count", 0),
-            "total_chunks": fabric.get("total_chunks", 0),
-            "row_count": fabric.get("row_count"),
-            "table_count": fabric.get("table_count"),
-            "pipeline_version": fabric.get("pipeline_version"),
-            "created_at": fabric.get("created_at"),
-            "updated_at": fabric.get("updated_at"),
-            "description": fabric.get("description", ""),
-            "tags": fabric.get("tags", []),
-            "weave_domain": normalize_fabric_kind(fabric.get("weave_domain")),
-            "fabric_kind_label": fabric_kind_label(fabric.get("weave_domain")),
-            "connector_profile": fabric.get("connector_profile"),
-            "ontology_project_id": fabric.get("ontology_project_id"),
-            "approved_ontology_version_id": fabric.get("approved_ontology_version_id"),
-            "guardrails": fabric.get("guardrails"),
-            "discovery_summary": fabric.get("discovery_summary"),
-            "migration_blueprint": fabric.get("migration_blueprint"),
-            "codebase": fabric.get("codebase"),
-            "has_table_store": bool(table_store.exists(fabric_id)),
-        }
-
         return APIResponse(
             success=True,
             message="Knowledge graph generated successfully",

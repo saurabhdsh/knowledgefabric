@@ -112,11 +112,11 @@ const Fabrics: React.FC = () => {
     };
 
     fetchFabrics();
-    
-    // Refresh data every 10 seconds to get updated training status
+
+    // Refresh quietly; avoid stampeding the API while a heavy fabric graph loads.
     const interval = setInterval(() => {
       fetchFabrics({ silent: true });
-    }, 10000);
+    }, 30000);
     return () => clearInterval(interval);
   }, []);
 
