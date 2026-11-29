@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   DocumentTextIcon,
@@ -42,6 +42,34 @@ interface KnowledgeFabric {
   } | null;
 }
 
+const ACTIVE_JOB = new Set(['queued', 'running', 'pending', 'in_progress']);
+
+function fabricListFingerprint(list: KnowledgeFabric[]): string {
+  return list
+    .map((f) =>
+      [
+        f.id,
+        f.name,
+        f.status,
+        f.model_status,
+        f.document_count,
+        f.total_chunks,
+        f.updated_at,
+        f.approved_ontology_version_id,
+        f.pipeline?.status,
+        (f.pipeline?.stages || []).map((s) => `${s.name}:${s.status}`).join(','),
+      ].join('|')
+    )
+    .join(';');
+}
+
+function jobsFingerprint(jobs: PlatformJob[]): string {
+  return jobs
+    .slice(0, 3)
+    .map((j) => `${j.id}:${j.status}:${Math.round(j.progress_percent || 0)}`)
+    .join(',');
+}
+
 const Fabrics: React.FC = () => {
   const navigate = useNavigate();
   const [fabrics, setFabrics] = useState<KnowledgeFabric[]>([]);
@@ -59,12 +87,28 @@ const Fabrics: React.FC = () => {
   } | null>(null);
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const deletingIdRef = useRef<string | null>(null);
+  const fabricsRef = useRef<KnowledgeFabric[]>([]);
+  const fabricJobsRef = useRef<Record<string, PlatformJob[]>>({});
+  const pollInFlightRef = useRef(false);
 
-  const applyFabricList = (list: KnowledgeFabric[]) => {
+  useEffect(() => {
+    fabricsRef.current = fabrics;
+  }, [fabrics]);
+
+  useEffect(() => {
+    fabricJobsRef.current = fabricJobs;
+  }, [fabricJobs]);
+
+  const applyFabricList = useCallback((list: KnowledgeFabric[]) => {
     const hidden = deletedIdsRef.current;
     const inflight = deletingIdRef.current;
-    setFabrics(list.filter((fabric) => !hidden.has(fabric.id) && fabric.id !== inflight));
-  };
+    const next = list.filter((fabric) => !hidden.has(fabric.id) && fabric.id !== inflight);
+    if (fabricListFingerprint(next) === fabricListFingerprint(fabricsRef.current)) {
+      return next;
+    }
+    setFabrics(next);
+    return next;
+  }, []);
 
   const fetchFabricsFromApi = async () => {
     const response = await apiRequest('api/v1/knowledge/');
@@ -74,62 +118,88 @@ const Fabrics: React.FC = () => {
     return null;
   };
 
-  const loadFabricJobs = async (fabricId: string) => {
-    try {
-      const jobs = await platformApi.listFabricJobs(fabricId);
-      setFabricJobs((prev) => ({ ...prev, [fabricId]: jobs }));
-    } catch {
-      /* optional */
-    }
-  };
-  useEffect(() => {
-    const fetchFabrics = async (options?: { silent?: boolean }) => {
-      const isSilent = options?.silent ?? false;
-      try {
-        if (isSilent) {
-          setRefreshing(true);
-        } else {
-          setInitialLoading(true);
-        }
+  const loadJobsForFabrics = useCallback(async (list: KnowledgeFabric[]) => {
+    // Prefer fabrics that already show active work, otherwise the first few.
+    const prior = fabricJobsRef.current;
+    const withActive = list.filter((f) =>
+      (prior[f.id] || []).some((j) => ACTIVE_JOB.has(String(j.status || '').toLowerCase()))
+    );
+    const targets = (withActive.length ? withActive : list).slice(0, 8);
+    if (!targets.length) return;
 
-        const list = await fetchFabricsFromApi();
-        if (list) {
-          applyFabricList(list);
-          list.slice(0, 6).forEach((f) => loadFabricJobs(f.id));
-        } else {
-          setFabrics([]);
+    const entries = await Promise.all(
+      targets.map(async (f) => {
+        try {
+          const jobs = await platformApi.listFabricJobs(f.id);
+          return [f.id, jobs] as const;
+        } catch {
+          return [f.id, prior[f.id] || []] as const;
         }
-      } catch (error) {
-        console.error('Error fetching fabrics:', error);
-        setFabrics([]);
-      } finally {
-        if (isSilent) {
-          setRefreshing(false);
-        } else {
-          setInitialLoading(false);
+      })
+    );
+
+    setFabricJobs((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [id, jobs] of entries) {
+        if (jobsFingerprint(jobs) !== jobsFingerprint(prev[id] || [])) {
+          next[id] = jobs;
+          changed = true;
         }
       }
-    };
-
-    fetchFabrics();
-
-    // Refresh quietly; avoid stampeding the API while a heavy fabric graph loads.
-    const interval = setInterval(() => {
-      fetchFabrics({ silent: true });
-    }, 30000);
-    return () => clearInterval(interval);
+      return changed ? next : prev;
+    });
   }, []);
 
-  const handleRefresh = async () => {
+  const refreshCatalog = useCallback(async (options?: { silent?: boolean; showSpinner?: boolean }) => {
+    const silent = options?.silent ?? false;
+    const showSpinner = options?.showSpinner ?? !silent;
+    if (pollInFlightRef.current && silent) return;
+    pollInFlightRef.current = true;
     try {
-      setRefreshing(true);
+      if (showSpinner) setRefreshing(true);
+      if (!silent && fabricsRef.current.length === 0) setInitialLoading(true);
+
       const list = await fetchFabricsFromApi();
-      if (list) applyFabricList(list);
+      if (list) {
+        const applied = applyFabricList(list);
+        await loadJobsForFabrics(applied);
+      } else if (!silent) {
+        setFabrics([]);
+      }
     } catch (error) {
-      console.error('Error refreshing fabrics:', error);
+      console.error('Error fetching fabrics:', error);
+      if (!silent) setFabrics([]);
     } finally {
-      setRefreshing(false);
+      pollInFlightRef.current = false;
+      if (showSpinner) setRefreshing(false);
+      setInitialLoading(false);
     }
+  }, [applyFabricList, loadJobsForFabrics]);
+
+  useEffect(() => {
+    refreshCatalog({ silent: false, showSpinner: false });
+
+    // Adaptive quiet poll: faster while graph/ontology jobs run, otherwise slow.
+    let timer: number | undefined;
+    const schedule = () => {
+      const hasActive = Object.values(fabricJobsRef.current).some((jobs) =>
+        (jobs || []).some((j) => ACTIVE_JOB.has(String(j.status || '').toLowerCase()))
+      );
+      const delay = hasActive ? 8000 : 45000;
+      timer = window.setTimeout(async () => {
+        await refreshCatalog({ silent: true, showSpinner: false });
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [refreshCatalog]);
+
+  const handleRefresh = async () => {
+    await refreshCatalog({ silent: false, showSpinner: true });
   };
 
   const getStatusColor = (status: string) => {
@@ -385,11 +455,10 @@ const Fabrics: React.FC = () => {
 
   return (
     <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-16 left-[8%] h-72 w-72 rounded-full bg-[#5ec8f2]/25 blur-3xl" />
-        <div className="absolute top-40 right-[6%] h-80 w-80 rounded-full bg-[#9b8bd4]/25 blur-3xl" />
-        <div className="absolute top-[28rem] left-[28%] h-72 w-72 rounded-full bg-[#3ecf9b]/20 blur-3xl" />
-        <div className="absolute bottom-10 right-[22%] h-64 w-64 rounded-full bg-[#5ec8f2]/15 blur-3xl" />
+      {/* Fewer/cheaper washes — heavy blur-3xl stacks made scroll stutter while jobs refreshed. */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div className="absolute -top-16 left-[8%] h-56 w-56 rounded-full bg-[#5ec8f2]/18 blur-2xl" />
+        <div className="absolute top-48 right-[8%] h-64 w-64 rounded-full bg-[#9b8bd4]/14 blur-2xl" />
       </div>
       <div className="relative">
 
@@ -408,7 +477,7 @@ const Fabrics: React.FC = () => {
         </button>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-[12px] text-[#8b9cb0] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-white/15 bg-[#121722]/90 px-4 py-2.5 text-[12px] text-[#8b9cb0] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
         {catalogStats.map((stat) => (
           <span key={stat.label} className="inline-flex items-baseline gap-1.5">
             <span className="text-[15px] font-semibold tabular-nums text-[#e8edf4]">{stat.value.toLocaleString()}</span>
@@ -424,7 +493,7 @@ const Fabrics: React.FC = () => {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search name, source, or tag"
-            className="w-full rounded-full border border-white/15 bg-white/[0.05] py-2 pl-9 pr-3 text-[13px] text-[#e8edf4] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] outline-none backdrop-blur-2xl placeholder:text-[#8b9cb0] focus:border-[rgba(94,200,242,0.45)]"
+            className="w-full rounded-full border border-white/15 bg-[#121722]/90 py-2 pl-9 pr-3 text-[13px] text-[#e8edf4] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] outline-none placeholder:text-[#8b9cb0] focus:border-[rgba(94,200,242,0.45)]"
           />
         </label>
         {([
@@ -462,14 +531,15 @@ const Fabrics: React.FC = () => {
               : indexLabel === 'indexing' || indexLabel === 'training'
                 ? 'text-[#5ec8f2]'
                 : 'text-[#8b9cb0]';
-          const iconButton = 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-[#8b9cb0] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-md transition hover:bg-white/[0.12] hover:text-[#e8edf4]';
+          const iconButton = 'flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-[#8b9cb0] transition hover:bg-white/[0.12] hover:text-[#e8edf4]';
+          const topJob = (fabricJobs[fabric.id] || [])[0];
           return (
             <article
               key={fabric.id}
-              className="relative flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-white/[0.06] p-3.5 shadow-[0_10px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl transition duration-300 hover:border-white/30 hover:bg-white/[0.09]"
+              style={{ contentVisibility: 'auto', containIntrinsicSize: '280px' }}
+              className="relative flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#121722]/92 p-3.5 shadow-[0_10px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-[border-color,background-color] duration-200 hover:border-white/30 hover:bg-[#161c28]"
             >
-              <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-              <div className="pointer-events-none absolute -right-6 -top-8 h-20 w-20 rounded-full bg-[#5ec8f2]/25 blur-2xl" />
+              <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#5ec8f2]/12 text-[#5ec8f2]">
                   {getSourceTypeIcon(fabric.source_type)}
@@ -531,11 +601,14 @@ const Fabrics: React.FC = () => {
                 {fabric.approved_ontology_version_id && (
                   <span className="rounded-full border border-[rgba(62,207,155,0.3)] px-1.5 py-0.5 text-[10px] text-[#3ecf9b]">Graph approved</span>
                 )}
-                {(fabricJobs[fabric.id] || []).slice(0, 1).map((job) => (
-                  <span key={job.id} className={`rounded-full border px-1.5 py-0.5 text-[10px] ${jobStatusColor(job.status)}`}>
-                    {jobTypeLabel(job.job_type)}: {job.status}
+                {topJob && (
+                  <span className={`rounded-full border px-1.5 py-0.5 text-[10px] ${jobStatusColor(topJob.status)}`}>
+                    {jobTypeLabel(topJob.job_type)}: {topJob.status}
+                    {ACTIVE_JOB.has(String(topJob.status || '').toLowerCase())
+                      ? ` · ${Math.round(topJob.progress_percent || 0)}%`
+                      : ''}
                   </span>
-                ))}
+                )}
               </div>
 
               {stages.length > 0 && (
@@ -601,7 +674,7 @@ const Fabrics: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate(`/fabrics/${fabric.id}/knowledge-graph`)}
-                    className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#cbd5e1] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-md transition hover:bg-white/[0.12] hover:text-[#e8edf4]"
+                    className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#cbd5e1] transition hover:bg-white/[0.12] hover:text-[#e8edf4]"
                   >
                     Graph
                   </button>
