@@ -41,7 +41,7 @@ const FabricPlatformPanel: React.FC<FabricPlatformPanelProps> = ({
 
   useEffect(() => {
     if (!polling) return undefined;
-    const t = setInterval(loadJobs, 2500);
+    const t = setInterval(loadJobs, 6000);
     return () => clearInterval(t);
   }, [polling, loadJobs]);
 

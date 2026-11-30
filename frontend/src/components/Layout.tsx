@@ -49,15 +49,43 @@ const navigation: Array<{
 
 const GROUP_ORDER: NavGroup[] = ['Home', 'Build', 'Understand', 'Use'];
 
+const PERF_LITE_KEY = 'weave_perf_lite';
+
+function readPerfLitePreference(): boolean {
+  try {
+    const stored = window.sessionStorage.getItem(PERF_LITE_KEY);
+    if (stored === '1') return true;
+    if (stored === '0') return false;
+  } catch {
+    /* ignore */
+  }
+  // Default ON — company laptops + browser window share choke on glass blur.
+  return true;
+}
+
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [perfLite, setPerfLite] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? readPerfLitePreference() : false
+  );
   const mainRef = useRef<HTMLElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const { can } = useAuth();
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('weave-perf-lite', perfLite);
+    root.classList.toggle('weave-perf-full', !perfLite);
+    try {
+      window.sessionStorage.setItem(PERF_LITE_KEY, perfLite ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [perfLite]);
 
   const visibleNavigation = useMemo(
     () => navigation.filter((item) => can(item.feature)),
@@ -129,7 +157,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
           onClick={() => setSidebarOpen(false)}
         />
-        <div className="fixed inset-y-0 left-0 flex w-72 flex-col bg-[#0c121c]/96 backdrop-blur-2xl rounded-r-3xl border-r border-[rgba(148,163,184,0.14)] shadow-2xl shadow-black/40">
+        <div className="fixed inset-y-0 left-0 flex w-72 flex-col bg-[#0c121c] rounded-r-3xl border-r border-[rgba(148,163,184,0.14)] shadow-2xl shadow-black/40">
           <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-gradient-to-b from-cyan-400/70 via-slate-400/40 to-cyan-500/50 rounded-r" />
           <div className="flex h-20 items-center justify-between px-5 border-b border-[rgba(148,163,184,0.09)]">
             <div className="flex items-center gap-3">
@@ -194,10 +222,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           }`}
         >
           <div
-            className={`mx-auto flex h-14 max-w-7xl items-center gap-1.5 rounded-full border px-2.5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`mx-auto flex h-14 max-w-7xl items-center gap-1.5 rounded-full border px-2.5 transition-[border-color,box-shadow,background-color] duration-300 ${
               scrolled
-                ? 'border-white/16 bg-[#101822]/78 shadow-[0_12px_40px_rgba(0,0,0,0.32),0_0_0_1px_rgba(94,200,242,0.08),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-2xl'
-                : 'border-white/12 bg-[#101822]/72 shadow-[0_18px_50px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl'
+                ? 'border-white/16 bg-[#101822] shadow-[0_12px_40px_rgba(0,0,0,0.32),0_0_0_1px_rgba(94,200,242,0.08),inset_0_1px_0_rgba(255,255,255,0.2)]'
+                : 'border-white/12 bg-[#101822] shadow-[0_18px_50px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.16)]'
             }`}
           >
             <button
@@ -267,7 +295,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 />
               </div>
               {searchOpen && filteredSearchItems.length > 0 && (
-                <div className="absolute left-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f16]/95 shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-2xl">
+                <div className="absolute left-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f16] shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)]">
                   {filteredSearchItems.slice(0, 8).map((item) => (
                     <button
                       key={item.href}
@@ -303,14 +331,25 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </main>
 
         {/* Bottom status strip */}
-        <div className="h-9 border-t border-[rgba(148,163,184,0.1)] bg-[#0d141f]/80 backdrop-blur-2xl px-6">
+        <div className="h-9 border-t border-[rgba(148,163,184,0.1)] bg-[#0d141f] px-6">
           <div className="mx-auto flex h-full max-w-7xl items-center justify-between text-[11px]">
             <div className="flex items-center gap-2 text-[#e8edf4]">
               <span className="h-2 w-2 rounded-full bg-[#3ecf9b]" />
               <span>System online</span>
               <span className="text-[#8b9cb0]">syncing knowledge index</span>
             </div>
-            <div className="hidden sm:block text-[#8b9cb0]">Low latency mode</div>
+            <button
+              type="button"
+              onClick={() => setPerfLite((v) => !v)}
+              title="Turn on before screen-sharing a demo — disables glass blur and heavy motion"
+              className={`hidden rounded-full border px-2.5 py-0.5 sm:inline-flex ${
+                perfLite
+                  ? 'border-[rgba(62,207,155,0.4)] text-[#3ecf9b]'
+                  : 'border-white/15 text-[#8b9cb0] hover:text-[#e8edf4]'
+              }`}
+            >
+              {perfLite ? 'Smooth demo on' : 'Smooth demo'}
+            </button>
             <div className="font-mono text-[#8b9cb0]">v0.1.0</div>
           </div>
         </div>

@@ -325,6 +325,8 @@ const FabricKnowledgeGraph: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [focusHops, setFocusHops] = useState<0 | 1 | 2>(0);
   const [zoomLevel, setZoomLevel] = useState(1);
+  const zoomLabelRef = useRef<HTMLDivElement | null>(null);
+  const selectedNodeRef = useRef<GraphNode | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [renameSaving, setRenameSaving] = useState(false);
@@ -691,23 +693,30 @@ const FabricKnowledgeGraph: React.FC = () => {
   };
 
   useEffect(() => {
+    selectedNodeRef.current = selectedNode;
+  }, [selectedNode]);
+
+  useEffect(() => {
     if (!svgRef.current) return;
     const svg = d3.select(svgRef.current);
     svg.selectAll('*').remove();
 
     const width = 1280;
     const height = 760;
+    const lite =
+      typeof document !== 'undefined' && document.documentElement.classList.contains('weave-perf-lite');
     svg.attr('viewBox', `0 0 ${width} ${height}`);
     svg.style('background', 'radial-gradient(circle at 20% 20%, #1f2937 0%, #0b1020 55%, #060913 100%)');
 
     const defs = svg.append('defs');
-    const edgeGlow = defs.append('filter').attr('id', 'edge-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
-    edgeGlow.append('feGaussianBlur').attr('stdDeviation', 1.8).attr('result', 'blur');
-    edgeGlow.append('feMerge').selectAll('feMergeNode').data(['blur', 'SourceGraphic']).join('feMergeNode').attr('in', (d) => d);
-    const nodeShadow = defs.append('filter').attr('id', 'node-shadow').attr('x', '-60%').attr('y', '-60%').attr('width', '220%').attr('height', '220%');
-    nodeShadow.append('feDropShadow').attr('dx', 0).attr('dy', 2).attr('stdDeviation', 2).attr('flood-color', '#020617').attr('flood-opacity', 0.7);
-    const pulseGlow = defs.append('filter').attr('id', 'pulse-glow').attr('x', '-90%').attr('y', '-90%').attr('width', '280%').attr('height', '280%');
-    pulseGlow.append('feDropShadow').attr('dx', 0).attr('dy', 0).attr('stdDeviation', 5.2).attr('flood-color', '#67e8f9').attr('flood-opacity', 0.95);
+    // Skip SVG glow filters in lite/demo mode — they are costly under window capture.
+    if (!lite) {
+      const edgeGlow = defs.append('filter').attr('id', 'edge-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
+      edgeGlow.append('feGaussianBlur').attr('stdDeviation', 1.2).attr('result', 'blur');
+      edgeGlow.append('feMerge').selectAll('feMergeNode').data(['blur', 'SourceGraphic']).join('feMergeNode').attr('in', (d) => d);
+      const nodeShadow = defs.append('filter').attr('id', 'node-shadow').attr('x', '-60%').attr('y', '-60%').attr('width', '220%').attr('height', '220%');
+      nodeShadow.append('feDropShadow').attr('dx', 0).attr('dy', 1).attr('stdDeviation', 1.4).attr('flood-color', '#020617').attr('flood-opacity', 0.55);
+    }
     const entityGradient = defs.append('radialGradient').attr('id', 'entity-gradient');
     entityGradient.append('stop').attr('offset', '0%').attr('stop-color', '#a5f3fc');
     entityGradient.append('stop').attr('offset', '65%').attr('stop-color', '#22d3ee');
@@ -725,11 +734,20 @@ const FabricKnowledgeGraph: React.FC = () => {
 
     const root = svg.append('g');
     rootGroupRef.current = root;
+    let lastZoomLabel = '';
     const zoomBehavior = d3
       .zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.25, 3.4])
       .on('zoom', (event) => {
         root.attr('transform', event.transform);
+        // Update DOM label directly — avoid React re-renders on every pan/zoom frame.
+        const next = Number(event.transform.k.toFixed(2)).toFixed(2);
+        if (next !== lastZoomLabel) {
+          lastZoomLabel = next;
+          if (zoomLabelRef.current) zoomLabelRef.current.textContent = `Zoom ${next}x`;
+        }
+      })
+      .on('end', (event) => {
         setZoomLevel(Number(event.transform.k.toFixed(2)));
       });
     zoomBehaviorRef.current = zoomBehavior;
@@ -744,18 +762,21 @@ const FabricKnowledgeGraph: React.FC = () => {
           .id((d) => d.id)
           .distance((d) => (d.relation === 'mentions' ? 105 : 70))
       )
-      .force('charge', d3.forceManyBody().strength(-270))
+      .force('charge', d3.forceManyBody().strength(lite ? -180 : -270))
       .force('center', d3.forceCenter(width / 2, height / 2))
       .force('collision', d3.forceCollide<GraphNode>().radius((d) => {
         if (d.type === 'fabric') return 30;
         if (d.type === 'collection' || d.type === 'class') return 18;
         return 12 + Math.min(d.weight, 8);
-      }));
+      }))
+      .alphaDecay(lite ? 0.12 : 0.06)
+      .velocityDecay(0.35)
+      .alphaMin(0.02);
 
     const link = root
       .append('g')
       .attr('stroke-opacity', 0.75)
-      .attr('filter', 'url(#edge-glow)')
+      .attr('filter', lite ? null : 'url(#edge-glow)')
       .selectAll('line')
       .data(visibleGraph.edges)
       .join('line')
@@ -790,7 +811,7 @@ const FabricKnowledgeGraph: React.FC = () => {
     const dragBehavior = d3
       .drag<SVGCircleElement, GraphNode>()
       .on('start', (event, d) => {
-        if (!event.active) simulation.alphaTarget(0.3).restart();
+        if (!event.active) simulation.alphaTarget(0.2).restart();
         d.fx = d.x;
         d.fy = d.y;
       })
@@ -823,7 +844,7 @@ const FabricKnowledgeGraph: React.FC = () => {
       })
       .attr('stroke', '#e2e8f0')
       .attr('stroke-width', 1.2)
-      .attr('filter', 'url(#node-shadow)')
+      .attr('filter', lite ? null : 'url(#node-shadow)')
       .on('click', (_, d) => {
         setSelectedNode(d);
         setSelectedEdge(null);
@@ -836,22 +857,9 @@ const FabricKnowledgeGraph: React.FC = () => {
       .append('circle')
       .attr('fill', 'none')
       .attr('stroke', '#67e8f9')
-      .attr('stroke-width', 1.4)
-      .attr('opacity', 0.92)
-      .attr('filter', 'url(#pulse-glow)');
-
-    const runPulse = () => {
-      pulseNode
-        .attr('r', 10)
-        .attr('stroke-opacity', 0.95)
-        .transition()
-        .duration(1200)
-        .ease(d3.easeCubicOut)
-        .attr('r', 28)
-        .attr('stroke-opacity', 0)
-        .on('end', runPulse);
-    };
-    runPulse();
+      .attr('stroke-width', 1.6)
+      .attr('opacity', 0.9)
+      .attr('display', 'none');
 
     node.append('title').text((d) => `${d.label} (${d.type})`);
 
@@ -871,16 +879,7 @@ const FabricKnowledgeGraph: React.FC = () => {
         .attr('x1', (d) => (d.source as GraphNode).x || 0)
         .attr('y1', (d) => (d.source as GraphNode).y || 0)
         .attr('x2', (d) => (d.target as GraphNode).x || 0)
-        .attr('y2', (d) => (d.target as GraphNode).y || 0)
-        .attr('stroke-opacity', (d) => {
-          const sx = (d.source as GraphNode).x || 0;
-          const sy = (d.source as GraphNode).y || 0;
-          const tx = (d.target as GraphNode).x || 0;
-          const ty = (d.target as GraphNode).y || 0;
-          const length = Math.hypot(tx - sx, ty - sy);
-          const depthFade = Math.max(0.28, 1 - length / 380);
-          return Number(depthFade.toFixed(3));
-        });
+        .attr('y2', (d) => (d.target as GraphNode).y || 0);
       linkDirection
         .attr('cx', (d) => {
           const sx = (d.source as GraphNode).x || 0;
@@ -893,23 +892,29 @@ const FabricKnowledgeGraph: React.FC = () => {
           return sy + (ty - sy) * 0.7;
         });
       node.attr('cx', (d) => d.x || 0).attr('cy', (d) => d.y || 0);
-      const selected = selectedNode && visibleGraph.nodes.find((n) => n.id === selectedNode.id);
+      const selectedId = selectedNodeRef.current?.id;
+      const selected = selectedId ? visibleGraph.nodes.find((n) => n.id === selectedId) : undefined;
       if (selected) {
         pulseNode
           .attr('display', null)
           .attr('cx', selected.x || 0)
-          .attr('cy', selected.y || 0);
+          .attr('cy', selected.y || 0)
+          .attr('r', 16);
       } else {
         pulseNode.attr('display', 'none');
       }
       labels.attr('x', (d) => (d.x || 0) + 8).attr('y', (d) => (d.y || 0) + 4);
     });
 
+    simulation.on('end', () => {
+      simulation.stop();
+    });
+
     return () => {
       pulseNode.interrupt();
       simulation.stop();
     };
-  }, [visibleGraph, searchTerm, selectedNode]);
+  }, [visibleGraph, searchTerm]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-white/[0.05] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
@@ -1387,7 +1392,7 @@ const FabricKnowledgeGraph: React.FC = () => {
             </div>
 
             <div className="absolute top-3 right-3 rounded-xl border border-[rgba(148,163,184,0.25)] bg-[#0b0f16]/92 backdrop-blur px-2 py-2">
-              <div className="text-[11px] text-[#8b9cb0] mb-1">Zoom {zoomLevel.toFixed(2)}x</div>
+              <div ref={zoomLabelRef} className="text-[11px] text-[#8b9cb0] mb-1">Zoom {zoomLevel.toFixed(2)}x</div>
               <div className="flex items-center gap-1">
                 <button type="button" onClick={() => applyZoom(0.82)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-white/[0.08]">-</button>
                 <button type="button" onClick={() => applyZoom(1.2)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-white/[0.08]">+</button>

@@ -122,6 +122,41 @@ h1 {
   -webkit-overflow-scrolling: touch;
 }
 
+/*
+ * Demo / screen-share performance mode.
+ * Window capture forces continuous compositing; backdrop-filter + SVG glow
+ * filters are the usual hang source on company laptops during live demos.
+ */
+html.weave-perf-lite .weave-app-atmosphere {
+  background: #0c121c;
+}
+
+html.weave-perf-lite .weave-main-scroll {
+  scroll-behavior: auto;
+}
+
+html.weave-perf-lite *:where(
+  [class*='backdrop-blur'],
+  .card
+) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.weave-perf-lite .animate-pulse,
+html.weave-perf-lite .shimmer {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not(.weave-perf-full) {
+    /* Same path as lite when OS asks for reduced motion */
+  }
+  html:not(.weave-perf-full) .weave-main-scroll {
+    scroll-behavior: auto;
+  }
+}
+
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
