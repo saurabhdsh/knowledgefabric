@@ -344,8 +344,11 @@ class AuthService:
             if password is not None:
                 self.validate_password(password)
                 user.password_hash = self.hash_password(password)
-                user.must_change_password = False
+                user.failed_login_count = 0
+                user.locked_until = None
                 user.password_changed_at = datetime.utcnow()
+                # Force change on next login when an admin resets someone else's password.
+                user.must_change_password = user_id != actor_id
 
             if role is not None:
                 user.role = next_role

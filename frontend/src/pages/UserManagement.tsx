@@ -42,6 +42,9 @@ const UserManagement: React.FC = () => {
     allowed_features: [] as WeaveFeatureKey[],
     is_active: true,
   });
+  const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
 
   const grantableFeatures = useMemo(
     () => features.filter((f) => f.grantable),
@@ -172,6 +175,48 @@ const UserManagement: React.FC = () => {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update user');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openResetPassword = (u: ManagedUser) => {
+    setResetTarget(u);
+    setResetPassword('');
+    setResetConfirm('');
+    setError(null);
+    setSuccess(null);
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (resetPassword !== resetConfirm) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const response = await apiRequest(`api/v1/users/${resetTarget.id}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: resetPassword }),
+      });
+      const payload = await response.json();
+      if (!response.ok || payload?.success === false) {
+        throw new Error(payload?.detail || payload?.message || 'Failed to reset password');
+      }
+      setSuccess(
+        `Password reset for ${resetTarget.username}. Any lockout was cleared; they should sign in and change it if prompted.`,
+      );
+      setResetTarget(null);
+      setResetPassword('');
+      setResetConfirm('');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset password');
     } finally {
       setSaving(false);
     }
@@ -409,13 +454,21 @@ const UserManagement: React.FC = () => {
                           .join(', ') || 'None'}
                   </td>
                   <td className="px-5 py-3">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         onClick={() => startEdit(u)}
                         className="text-[11px] uppercase tracking-[0.12em] text-[#5ec8f2] hover:text-[#d9f4ff]"
                       >
                         Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => openResetPassword(u)}
+                        className="text-[11px] uppercase tracking-[0.12em] text-[#fcd34d] hover:text-[#fde68a] disabled:opacity-50"
+                      >
+                        Reset password
                       </button>
                       {u.id !== currentUser?.id && (
                         <button
@@ -435,6 +488,66 @@ const UserManagement: React.FC = () => {
           </table>
         </div>
       </section>
+
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-[rgba(148,163,184,0.2)] bg-[#0b1220] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-[#8b9cb0]">
+                  Reset password
+                </h2>
+                <p className="mt-1 text-sm text-[#e8edf4]">
+                  Set a temporary password for <span className="font-medium">{resetTarget.username}</span>
+                </p>
+                <p className="mt-1 text-[11px] text-[#8b9cb0]">
+                  Clears any lockout. Min 10 characters with mixed character classes. User may be asked to change it on next sign-in.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="text-[11px] uppercase tracking-[0.12em] text-[#8b9cb0] hover:text-[#e8edf4]"
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleResetPassword} className="mt-4 space-y-3">
+              <label className="block text-sm">
+                <span className="text-[#b7c7da]">New password</span>
+                <input
+                  required
+                  type="password"
+                  minLength={10}
+                  autoComplete="new-password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[rgba(148,163,184,0.2)] bg-[#080a10] px-3 py-2 text-[#e8edf4] focus:outline-none focus:border-[rgba(94,200,242,0.45)]"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="text-[#b7c7da]">Confirm password</span>
+                <input
+                  required
+                  type="password"
+                  minLength={10}
+                  autoComplete="new-password"
+                  value={resetConfirm}
+                  onChange={(e) => setResetConfirm(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[rgba(148,163,184,0.2)] bg-[#080a10] px-3 py-2 text-[#e8edf4] focus:outline-none focus:border-[rgba(94,200,242,0.45)]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-full border border-[rgba(251,191,36,0.4)] bg-[rgba(251,191,36,0.12)] px-4 py-2 text-sm font-medium text-[#fcd34d] hover:bg-[rgba(251,191,36,0.2)] disabled:opacity-50"
+              >
+                {saving ? 'Resetting…' : 'Reset password'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {editingId && (
         <section className="rounded-2xl border border-[rgba(94,200,242,0.25)] bg-[#0b1220]/90 p-5">

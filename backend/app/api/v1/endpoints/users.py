@@ -45,6 +45,10 @@ class UpdateUserRequest(BaseModel):
     is_active: Optional[bool] = None
 
 
+class ResetPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=6, max_length=256)
+
+
 @router.get("/features", response_model=APIResponse)
 async def list_features(request: Request):
     _require_admin(request)
@@ -120,6 +124,25 @@ async def _delete_user_impl(user_id: str, request: Request):
         success=True,
         message="User deleted",
         data=deleted,
+    )
+
+
+@router.post("/{user_id}/reset-password", response_model=APIResponse)
+async def reset_user_password(user_id: str, request: Request, body: ResetPasswordRequest):
+    """Admin-only password reset for one user. Also clears lockout."""
+    actor = _require_admin(request)
+    try:
+        user = auth_service.update_user(
+            user_id,
+            actor_id=actor.id,
+            password=body.password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return APIResponse(
+        success=True,
+        message="Password reset",
+        data=auth_service.user_to_dict(user, include_admin_fields=True),
     )
 
 
