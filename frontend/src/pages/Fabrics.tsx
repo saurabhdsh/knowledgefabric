@@ -12,10 +12,12 @@ import {
   MagnifyingGlassIcon,
   PencilSquareIcon,
   CodeBracketSquareIcon,
+  ShareIcon,
 } from '@heroicons/react/24/outline';
 import FabricEndpointsDialog from '../components/FabricEndpointsDialog';
+import FabricShareModal from '../components/FabricShareModal';
 import { apiRequest, authenticatedFetch, getApiUrl } from '../utils/api';
-import { getAuthHeaders } from '../utils/authStorage';
+import { getAuthHeaders, getStoredUser, isAdminUser } from '../utils/authStorage';
 import { jobStatusColor, jobTypeLabel, platformApi, PlatformJob } from '../utils/platformApi';
 import { fabricKindLabel } from '../utils/weaveDomain';
 
@@ -33,6 +35,7 @@ interface KnowledgeFabric {
   model_status?: string;
   last_training?: string;
   weave_domain?: string;
+  owner_id?: string | null;
   ontology_project_id?: string | null;
   approved_ontology_version_id?: string | null;
   pipeline?: {
@@ -72,11 +75,14 @@ function jobsFingerprint(jobs: PlatformJob[]): string {
 
 const Fabrics: React.FC = () => {
   const navigate = useNavigate();
+  const currentUser = getStoredUser();
+  const isAdmin = isAdminUser(currentUser);
   const [fabrics, setFabrics] = useState<KnowledgeFabric[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showEndpointsDialog, setShowEndpointsDialog] = useState(false);
   const [selectedFabricForEndpoints, setSelectedFabricForEndpoints] = useState<KnowledgeFabric | null>(null);
+  const [shareFabric, setShareFabric] = useState<KnowledgeFabric | null>(null);
   const [fabricJobs, setFabricJobs] = useState<Record<string, PlatformJob[]>>({});
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'failed' | 'building' | 'indexed'>('all');
@@ -651,6 +657,16 @@ const Fabrics: React.FC = () => {
                 <button type="button" onClick={() => handleRenameFabric(fabric)} className={iconButton} title="Rename">
                   <PencilSquareIcon className="h-3.5 w-3.5" />
                 </button>
+                {isAdmin && (!fabric.owner_id || fabric.owner_id === currentUser?.id) && (
+                  <button
+                    type="button"
+                    onClick={() => setShareFabric(fabric)}
+                    className={iconButton}
+                    title="Share with platform users"
+                  >
+                    <ShareIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleDeleteFabric(fabric)}
@@ -713,6 +729,13 @@ const Fabrics: React.FC = () => {
       )}
 
       {/* Dialogs */}
+      {shareFabric && (
+        <FabricShareModal
+          fabricId={shareFabric.id}
+          fabricName={shareFabric.name}
+          onClose={() => setShareFabric(null)}
+        />
+      )}
       {deleteCard && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4">
           <div className="kf-card-in relative w-full max-w-sm overflow-hidden rounded-[28px] border border-[rgba(148,163,184,0.28)] bg-[#10141d] px-6 py-7 text-center shadow-[0_30px_90px_rgba(0,0,0,0.7)]">

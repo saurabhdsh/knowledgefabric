@@ -216,6 +216,47 @@ def record_grant(fabric: Dict[str, Any], user_id: str, role: str) -> Dict[str, A
     return fabric["access"]
 
 
+def revoke_grant(fabric: Dict[str, Any], user_id: str) -> Dict[str, Any]:
+    """Remove a non-owner grant from the fabric ACL."""
+    authorize(fabric, "admin")
+    ensure_owner_acl(fabric)
+    access = fabric["access"]
+    owner = access.get("owner_id") or fabric.get("owner_id")
+    if user_id == owner:
+        raise ValueError("Cannot revoke the fabric owner")
+    before = list(access.get("grants") or [])
+    grants = [g for g in before if g.get("user_id") != user_id]
+    if len(grants) == len(before):
+        raise ValueError("User does not have access to this fabric")
+    access["grants"] = grants
+    fabric["access"] = access
+    record_audit(str(fabric.get("id")), "revoke", detail={"user_id": user_id})
+    return access
+
+
+def describe_access(fabric: Dict[str, Any]) -> Dict[str, Any]:
+    """ACL snapshot with display names for admin Share UI."""
+    from app.services.auth_service import auth_service
+
+    ensure_owner_acl(fabric)
+    access = fabric.get("access") or {}
+    enriched = []
+    for grant in access.get("grants") or []:
+        uid = str(grant.get("user_id") or "")
+        user = auth_service.get_user_by_id(uid) if uid else None
+        enriched.append({
+            "user_id": uid,
+            "role": grant.get("role") or "viewer",
+            "username": user.username if user else None,
+            "display_name": user.display_name if user else None,
+            "is_active": bool(user.is_active) if user else None,
+        })
+    return {
+        "owner_id": access.get("owner_id") or fabric.get("owner_id"),
+        "grants": enriched,
+    }
+
+
 def on_publish(fabric: Dict[str, Any], *, change: str = "publish") -> Dict[str, Any]:
     """Stamp PII, lineage, and ACL onto a fabric that just finished a pipeline."""
     columns = _columns_from_fabric(fabric)

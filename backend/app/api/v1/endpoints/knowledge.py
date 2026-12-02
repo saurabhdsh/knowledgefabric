@@ -3434,26 +3434,93 @@ async def get_fabric_audit(fabric_id: str, limit: int = 50):
     return APIResponse(success=True, message="OK", data=list_audit(fabric_id, limit=limit))
 
 
-@router.post("/{fabric_id}/access", response_model=APIResponse)
-async def grant_fabric_access(fabric_id: str, request: dict):
-    """Grant owner, analyst, or viewer on a fabric (Phase 5)."""
+def _require_admin_fabric_owner(fabric: Dict[str, Any]) -> None:
+    """Share UI is admin-only, and only for fabrics that admin created."""
+    from app.core.user_context import get_current_user_id
+    from app.services.auth_service import auth_service
+
+    user_id = get_current_user_id()
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    user = auth_service.get_user_by_id(user_id)
+    if not user or not auth_service.is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can share fabrics")
+    owner = (fabric.get("access") or {}).get("owner_id") or fabric.get("owner_id")
+    if owner and owner != user_id:
+        raise HTTPException(status_code=403, detail="You can only share fabrics you created")
+    # Legacy fabrics without owner: claim them for the sharing admin so ACL is consistent.
+    if not owner:
+        fabric["owner_id"] = user_id
+        from app.services.enterprise.ops import ensure_owner_acl
+
+        ensure_owner_acl(fabric)
+
+
+@router.get("/{fabric_id}/access", response_model=APIResponse)
+async def get_fabric_access(fabric_id: str):
+    """List who can access this fabric (admin owner Share UI)."""
     fabric = user_fabric(fabric_id)
     if not fabric:
         raise HTTPException(status_code=404, detail="Knowledge fabric not found")
-    from app.services.enterprise.ops import AccessDenied, record_grant
+    _require_admin_fabric_owner(fabric)
+    from app.services.enterprise.ops import describe_access
 
+    return APIResponse(success=True, message="OK", data=describe_access(fabric))
+
+
+@router.post("/{fabric_id}/access", response_model=APIResponse)
+async def grant_fabric_access(fabric_id: str, request: dict):
+    """Grant viewer/analyst/owner on a fabric the admin created."""
+    fabric = user_fabric(fabric_id)
+    if not fabric:
+        raise HTTPException(status_code=404, detail="Knowledge fabric not found")
+    _require_admin_fabric_owner(fabric)
+    from app.services.auth_service import auth_service
+    from app.services.enterprise.ops import AccessDenied, describe_access, ensure_owner_acl, record_grant
+
+    ensure_owner_acl(fabric)
     user_id = str(request.get("user_id") or "").strip()
+    username = str(request.get("username") or "").strip()
     role = str(request.get("role") or "viewer").strip()
+    if not user_id and username:
+        target = auth_service.get_user_by_username(username)
+        if not target:
+            raise HTTPException(status_code=404, detail=f"User '{username}' not found")
+        user_id = target.id
     if not user_id:
-        raise HTTPException(status_code=400, detail="user_id is required")
+        raise HTTPException(status_code=400, detail="user_id or username is required")
+    target_user = auth_service.get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not target_user.is_active:
+        raise HTTPException(status_code=400, detail="Cannot share with an inactive user")
     try:
-        access = record_grant(fabric, user_id, role)
+        record_grant(fabric, user_id, role)
     except AccessDenied as denied:
         raise HTTPException(status_code=403, detail=denied.reason) from denied
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     persist_fabric(fabric)
-    return APIResponse(success=True, message="Access updated", data=access)
+    return APIResponse(success=True, message="Access updated", data=describe_access(fabric))
+
+
+@router.delete("/{fabric_id}/access/{user_id}", response_model=APIResponse)
+async def revoke_fabric_access(fabric_id: str, user_id: str):
+    """Revoke a non-owner grant from a fabric the admin created."""
+    fabric = user_fabric(fabric_id)
+    if not fabric:
+        raise HTTPException(status_code=404, detail="Knowledge fabric not found")
+    _require_admin_fabric_owner(fabric)
+    from app.services.enterprise.ops import AccessDenied, describe_access, revoke_grant
+
+    try:
+        revoke_grant(fabric, str(user_id).strip())
+    except AccessDenied as denied:
+        raise HTTPException(status_code=403, detail=denied.reason) from denied
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    persist_fabric(fabric)
+    return APIResponse(success=True, message="Access revoked", data=describe_access(fabric))
 
 
 @router.post("/{fabric_id}/sync-rows", response_model=APIResponse)
