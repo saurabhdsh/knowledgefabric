@@ -100,3 +100,24 @@ Agentic systems are powerful but introduce orchestration complexity and variabil
 Use this exact phrase in decks, docs and demos:
 
 **Weave is a Hybrid Retrieval Intelligence Platform: Classic RAG core, graph-aware ontology enrichment, and secure agent-ready APIs.**
+
+---
+
+## Demo Viewpoint: RAG vs CAG vs KAG vs Weave (for agents)
+
+Use this when contrasting how LLMs consume external knowledge.
+
+| Approach | External knowledge pattern | Agent gap |
+|---|---|---|
+| **RAG** | Chunk → embed → top-k similarity → prompt | Passages only — no joins, typed “why,” or decision playbooks |
+| **CAG** | Preload all docs + KV cache — no retrieval | Breaks on enterprise Claims / Databricks scale |
+| **KAG** | Build entity graph → multi-hop logical form | Strong reasoning, slow / costly before agents get a substrate |
+| **Weave** | Knowledge Fabric → RAG + measured joins + ontology matrix → agent APIs (BYOK) | Agents call an evidence-first fabric, not a prompt dump |
+
+### Weave’s three beats (mirror the competitor chart)
+1. **Fabric** — Ingest PDFs, tables, or composites into one domain fabric.
+2. **Dual lens** — Similarity retrieval plus measured schema links plus ontology Relationship Matrix.
+3. **Agent serve** — Deterministic retrieval APIs; optional Context Layer (pay / deny / hold / human_review); caller brings any LLM.
+
+### 45-second close
+RAG finds similar text. CAG caches a small world. KAG walks a hand-built graph. Weave gives agents a **Fabric**: grounded evidence, schema-aware links, and semantic relationships — so external knowledge is unique for agents because it is structured, measurable, and API-ready.

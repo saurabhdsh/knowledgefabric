@@ -490,8 +490,8 @@ const UserManagement: React.FC = () => {
       </section>
 
       {resetTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-md rounded-2xl border border-[rgba(148,163,184,0.2)] bg-[#0b1220] p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-[rgba(148,163,184,0.28)] bg-[#10141d] p-5 shadow-[0_30px_90px_rgba(0,0,0,0.7)]">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-[#8b9cb0]">

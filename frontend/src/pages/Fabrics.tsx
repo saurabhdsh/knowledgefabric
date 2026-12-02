@@ -714,8 +714,8 @@ const Fabrics: React.FC = () => {
 
       {/* Dialogs */}
       {deleteCard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-md">
-          <div className="kf-card-in relative w-full max-w-sm overflow-hidden rounded-[28px] border border-white/20 bg-white/[0.08] px-6 py-7 text-center shadow-[0_30px_90px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4">
+          <div className="kf-card-in relative w-full max-w-sm overflow-hidden rounded-[28px] border border-[rgba(148,163,184,0.28)] bg-[#10141d] px-6 py-7 text-center shadow-[0_30px_90px_rgba(0,0,0,0.7)]">
             <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/80 to-transparent" />
             <div className="pointer-events-none absolute -top-16 left-1/2 h-36 w-36 -translate-x-1/2 rounded-full bg-[#5ec8f2]/30 blur-3xl" />
             <div className="relative">

@@ -86,8 +86,8 @@ const CodebaseFabricProgress: React.FC<CodebaseFabricProgressProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-[rgba(148,163,184,0.16)] bg-[#0b1220] p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+      <div className="w-full max-w-lg rounded-2xl border border-[rgba(148,163,184,0.28)] bg-[#10141d] p-6 shadow-[0_30px_90px_rgba(0,0,0,0.7)]">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold text-[#e8edf4]">Analyzing codebase</h3>
           <button

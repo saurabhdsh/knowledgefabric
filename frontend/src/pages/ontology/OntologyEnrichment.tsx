@@ -303,8 +303,8 @@ const OntologyEnrichment: React.FC = () => {
   return (
     <div className="space-y-6 text-[#cbd5e1] relative">
       {showDiscoveryFx && (
-        <div className="fixed inset-0 z-50 bg-[#040508]/80 backdrop-blur-md flex items-center justify-center px-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-[rgba(94,200,242,0.3)] bg-[#0a0f17]/95 p-6 shadow-[0_0_80px_rgba(94,200,242,0.15)]">
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center px-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-[rgba(94,200,242,0.3)] bg-[#10141d] p-6 shadow-[0_30px_90px_rgba(0,0,0,0.7)]">
             <div className="flex items-center gap-3">
               <div className="relative">
                 <div className="w-12 h-12 rounded-full border-2 border-[rgba(94,200,242,0.45)] border-t-[#5ec8f2] animate-spin" />

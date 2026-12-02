@@ -721,10 +721,10 @@ example();`
     <div className="fixed inset-0 z-50 overflow-y-auto">
       <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
         <div className="fixed inset-0 transition-opacity" aria-hidden="true">
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-md"></div>
+          <div className="absolute inset-0 bg-black/80"></div>
         </div>
 
-        <div className="inline-block align-bottom bg-[#080a10]/95 rounded-2xl text-left overflow-hidden shadow-2xl border border-[rgba(148,163,184,0.2)] transform transition-all sm:my-8 sm:align-middle sm:max-w-7xl sm:w-full">
+        <div className="inline-block align-bottom bg-[#10141d] rounded-2xl text-left overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.7)] border border-[rgba(148,163,184,0.28)] transform transition-all sm:my-8 sm:align-middle sm:max-w-7xl sm:w-full">
           {/* Header */}
           <div className="bg-gradient-to-r from-[#5ec8f2]/20 to-[#9b8bd4]/20 px-6 py-4 border-b border-[rgba(148,163,184,0.2)]">
             <div className="flex items-center justify-between">
@@ -797,7 +797,7 @@ example();`
           </div>
 
           {/* Content */}
-          <div className="bg-[#080a10]/70 max-h-[70vh] overflow-y-auto p-6">
+          <div className="bg-[#10141d] max-h-[70vh] overflow-y-auto p-6">
             {activeTab === 'endpoints' && renderEndpoints()}
             {activeTab === 'langchain' && renderLangChain()}
             {activeTab === 'python' && renderPython()}

@@ -198,8 +198,8 @@ const CodebaseKnowledgeFabric: React.FC<CodebaseKnowledgeFabricProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[rgba(148,163,184,0.16)] bg-[#0b1220] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[rgba(148,163,184,0.28)] bg-[#10141d] shadow-[0_30px_90px_rgba(0,0,0,0.7)]">
         <div className="flex items-start justify-between border-b border-[rgba(148,163,184,0.12)] px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold text-[#e8edf4]">Codebase / Workspace Fabric</h2>

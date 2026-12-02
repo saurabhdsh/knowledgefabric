@@ -613,8 +613,8 @@ const DatabaseKnowledgeFabric: React.FC<DatabaseKnowledgeFabricProps> = ({
     (inputMode === 'live' && (connectionType === 'mongodb' || connectionType === 'databricks' || connectionType === 'snowflake'));
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center z-50">
-      <div className="bg-[#10141d]/92 rounded-2xl p-8 max-w-4xl w-full mx-4 max-h-[90vh] overflow-y-auto border border-[rgba(148,163,184,0.2)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-white/[0.05] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_textarea]:bg-[#10141d]/70 [&_textarea]:text-[#e8edf4] [&_textarea]:border-[rgba(148,163,184,0.2)] [&_textarea]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
+    <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
+      <div className="bg-[#10141d] rounded-2xl p-8 max-w-4xl w-full mx-4 max-h-[90vh] overflow-y-auto border border-[rgba(148,163,184,0.28)] shadow-[0_30px_90px_rgba(0,0,0,0.7)] text-[#cbd5e1] [&_.bg-white]:bg-[#10141d] [&_.bg-gray-50]:bg-[#141a24] [&_.bg-gray-100]:bg-[#141a24] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#0b0f16] [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_textarea]:bg-[#0b0f16] [&_textarea]:text-[#e8edf4] [&_textarea]:border-[rgba(148,163,184,0.2)] [&_textarea]:placeholder:text-[#8b9cb0] [&_select]:bg-[#0b0f16] [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center space-x-3">
@@ -646,10 +646,10 @@ const DatabaseKnowledgeFabric: React.FC<DatabaseKnowledgeFabricProps> = ({
               <button
                 key={db.type}
                 onClick={() => setConnectionType(db.type as any)}
-                className={`p-3 rounded-xl border transition-all duration-200 backdrop-blur-sm ${
+                className={`p-3 rounded-xl border transition-all duration-200 ${
                   connectionType === db.type
                     ? 'border-[rgba(94,200,242,0.45)] bg-[rgba(94,200,242,0.12)] shadow-[0_0_0_1px_rgba(94,200,242,0.2)]'
-                    : 'border-[rgba(148,163,184,0.2)] bg-white/[0.03] hover:border-[rgba(148,163,184,0.35)] hover:bg-white/[0.05]'
+                    : 'border-[rgba(148,163,184,0.2)] bg-[#141a24] hover:border-[rgba(148,163,184,0.35)] hover:bg-[#1a2230]'
                 }`}
               >
                 <db.icon className={`h-5 w-5 mx-auto mb-2 ${connectionType === db.type ? 'text-[#5ec8f2]' : 'text-[#8b9cb0]'}`} />
@@ -663,7 +663,7 @@ const DatabaseKnowledgeFabric: React.FC<DatabaseKnowledgeFabricProps> = ({
         </div>
 
         {/* Live connection vs CSV export */}
-        <div className="mb-6 rounded-xl border border-[rgba(148,163,184,0.2)] bg-white/[0.03] p-4">
+        <div className="mb-6 rounded-xl border border-[rgba(148,163,184,0.2)] bg-[#141a24] p-4">
           <label className="block text-sm font-medium text-[#cbd5e1] mb-3">Data source</label>
           <div className="flex flex-wrap gap-2">
             <button
@@ -725,7 +725,7 @@ const DatabaseKnowledgeFabric: React.FC<DatabaseKnowledgeFabricProps> = ({
                 value={csvDatasetLabel}
                 onChange={(e) => setCsvDatasetLabel(e.target.value)}
                 placeholder="e.g. production_batches_export"
-                className="w-full px-3 py-2 rounded-lg border border-[rgba(148,163,184,0.2)] bg-[#10141d]/70 text-[#e8edf4] text-sm"
+                className="w-full px-3 py-2 rounded-lg border border-[rgba(148,163,184,0.2)] bg-[#0b0f16] text-[#e8edf4] text-sm"
               />
             </div>
           </div>
@@ -788,7 +788,7 @@ const DatabaseKnowledgeFabric: React.FC<DatabaseKnowledgeFabricProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[rgba(148,163,184,0.2)] bg-white/[0.03] p-4">
+            <div className="rounded-xl border border-[rgba(148,163,184,0.2)] bg-[#141a24] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <div>
                   <p className="text-sm font-semibold text-[#e8edf4]">Collections *</p>

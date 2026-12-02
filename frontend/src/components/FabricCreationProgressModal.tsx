@@ -77,8 +77,8 @@ const FabricCreationProgressModal: React.FC<FabricCreationProgressModalProps> = 
   // Portal to body so the card is viewport-centered — not trapped under the
   // scrolled Layout / page shell (same issue as Connecting to Fabric).
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/55 px-6 backdrop-blur-2xl">
-      <div className="w-full max-w-[22rem] rounded-[28px] border border-white/10 bg-[#0c0e12]/88 px-8 py-9 text-center shadow-[0_30px_80px_rgba(0,0,0,0.45)]">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 px-6">
+      <div className="w-full max-w-[22rem] rounded-[28px] border border-[rgba(148,163,184,0.28)] bg-[#10141d] px-8 py-9 text-center shadow-[0_30px_90px_rgba(0,0,0,0.7)]">
         <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-white/40">
           {finished ? 'Knowledge Fabric' : title}
         </p>
