@@ -201,18 +201,10 @@ def extract_adjudication_facts(
 
 
 def _is_itsm_playbook(profile: Dict[str, Any]) -> bool:
-    playbook = profile.get("playbook") or {}
-    routes = {str(r).strip().lower() for r in (playbook.get("routes") or []) if str(r).strip()}
-    itsm_markers = {"escalate", "auto_resolve", "reassign"}
-    if routes & itsm_markers:
-        return True
-    purpose = _norm(profile.get("purpose")).lower()
-    name = _norm(profile.get("name")).lower()
-    hay = f"{purpose} {name}"
-    return any(
-        token in hay
-        for token in ("servicenow", "incident", "itsm", "itops", "bfsi", "cmdb")
-    )
+    """Backward-compatible ITSM detector — delegates to decision pack registry."""
+    from app.services.context.packs import ITSM_PACK, resolve_decision_pack
+
+    return resolve_decision_pack(profile or {}).id == ITSM_PACK.id
 
 
 def extract_incident_facts(
@@ -552,18 +544,11 @@ def resolve_itsm_decision(
     }
 
 
-def resolve_decision(
+def resolve_claims_decision(
     profile: Dict[str, Any],
     facts: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Return a locked decision dict from profile playbook + structured facts."""
-    if _is_itsm_playbook(profile) or facts.get("incident_row_found") or facts.get("incident_number"):
-        # Prefer ITSM when profile or facts look like ServiceNow incidents.
-        if _is_itsm_playbook(profile) or (
-            facts.get("incident_number") and not facts.get("claim_id")
-        ):
-            return resolve_itsm_decision(profile, facts)
-
+    """Lock pay|deny|hold|human_review from claim / CSNP facts."""
     playbook = profile.get("playbook") or {}
     routes = [str(r).strip().lower() for r in (playbook.get("routes") or []) if str(r).strip()]
     if not routes:
@@ -703,6 +688,21 @@ def resolve_decision(
     }
 
 
+def resolve_decision(
+    profile: Dict[str, Any],
+    facts: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Dispatch to the domain pack resolver for this profile + facts."""
+    from app.services.context.packs import resolve_decision_pack
+
+    pack = resolve_decision_pack(profile or {}, facts=facts)
+    resolved = pack.resolve(profile or {}, facts or {})
+    if isinstance(resolved, dict):
+        resolved = dict(resolved)
+        resolved.setdefault("domain_pack", pack.id)
+    return resolved
+
+
 _DECISION_BLOCK_RE = re.compile(
     r"(?:^|\n)##\s*DECISION\b.*?(?=\n##\s+[A-Z]|\Z)",
     re.I | re.S,
@@ -741,20 +741,24 @@ def lock_context_decision(
     answer: str,
     entities: Optional[List[Dict[str, Any]]] = None,
     entity_rows: Optional[List[Dict[str, Any]]] = None,
+    weave_domain: Optional[str] = None,
 ) -> Tuple[str, Dict[str, Any]]:
-    if _is_itsm_playbook(profile) or re.search(r"\bINC\d{5,}\b", query or "", re.I):
-        facts = extract_incident_facts(
-            query=query,
-            entities=entities,
-            entity_rows=entity_rows,
-            answer=answer,
-        )
-    else:
-        facts = extract_adjudication_facts(
-            query=query,
-            entities=entities,
-            entity_rows=entity_rows,
-            answer=answer,
-        )
-    resolved = resolve_decision(profile, facts)
+    """Extract domain facts via the matched pack, then lock ## DECISION."""
+    from app.services.context.packs import resolve_decision_pack
+
+    profile_for_pack = dict(profile or {})
+    if weave_domain and not profile_for_pack.get("weave_domain"):
+        profile_for_pack["weave_domain"] = weave_domain
+
+    pack = resolve_decision_pack(profile_for_pack, query=query or "")
+    facts = pack.extract_facts(
+        query=query,
+        entities=entities,
+        entity_rows=entity_rows,
+        answer=answer,
+    )
+    resolved = pack.resolve(profile_for_pack, facts or {})
+    if isinstance(resolved, dict):
+        resolved = dict(resolved)
+        resolved["domain_pack"] = pack.id
     return apply_decision_to_answer(answer, resolved), resolved

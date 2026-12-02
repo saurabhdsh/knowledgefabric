@@ -96,6 +96,8 @@ def empty_profile(
             "fail_closed": True,
         },
         "decision_schema": default_decision_schema(),
+        "domain_pack": None,  # claims | itsm | … (decision registry)
+        "weave_domain": None,  # optional fabric kind hint
         "memory_notes": [],  # steward typed notes beyond source rows
         "agent_bindings": [],  # [{agent_key, label, bound_at}]
         "created_at": _now(),
@@ -124,49 +126,49 @@ def get_profile(context_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _looks_like_itsm(*, name: str, purpose: str, fabric_name: str = "") -> bool:
-    hay = f"{name} {purpose} {fabric_name}".lower()
-    return any(
-        token in hay
-        for token in (
-            "servicenow",
-            "incident",
-            "itsm",
-            "escalation",
-            "cmdb",
-            "itops",
-            "bfsi",
-            "upi",
-            "core banking",
-            "card switch",
-        )
+def create_profile(payload: Dict[str, Any]) -> Dict[str, Any]:
+    from app.services.context.packs import (
+        CLAIMS_PACK,
+        ITSM_PACK,
+        resolve_decision_pack,
     )
 
-
-def create_profile(payload: Dict[str, Any]) -> Dict[str, Any]:
     name = str(payload.get("name") or "Untitled context")
     fabric_id = str(payload.get("fabric_id") or payload.get("primary_fabric_id") or "")
     if not fabric_id:
         raise ValueError("fabric_id is required to attach a knowledge fabric")
     fabric_name = str(payload.get("fabric_name") or "")
     purpose = str(payload.get("purpose") or "")
+    weave_domain = str(payload.get("weave_domain") or payload.get("domain_pack") or "")
     profile = empty_profile(
         name=name,
         fabric_id=fabric_id,
         fabric_name=fabric_name,
         purpose=purpose,
     )
-    # Seed ITSM routes when the fabric/name is ServiceNow-shaped so UI create
-    # does not leave claims pay/deny defaults that remap escalate → human_review.
-    if _looks_like_itsm(name=name, purpose=purpose, fabric_name=fabric_name):
-        profile["playbook"] = {
-            "routes": ["escalate", "hold", "auto_resolve", "human_review"],
-            "default_route": "human_review",
-            "notes": profile.get("playbook", {}).get("notes") or "",
+    if weave_domain:
+        profile["weave_domain"] = weave_domain
+
+    # Seed playbook/routes from the matched decision domain pack so UI create
+    # does not leave claims pay/deny defaults on ITSM fabrics (or vice versa).
+    pack = resolve_decision_pack(
+        {
+            "name": name,
+            "purpose": purpose,
+            "fabric_name": fabric_name,
+            "weave_domain": weave_domain,
+            "domain_pack": payload.get("domain_pack"),
+            "playbook": payload.get("playbook") or {},
         }
-        schema = dict(profile.get("decision_schema") or {})
-        schema["decisions"] = ["escalate", "hold", "auto_resolve", "human_review"]
-        profile["decision_schema"] = schema
+    )
+    if pack.id in {ITSM_PACK.id, CLAIMS_PACK.id}:
+        profile["domain_pack"] = pack.id
+        if pack.id == ITSM_PACK.id:
+            profile["playbook"] = {
+                **pack.playbook_defaults(),
+                "notes": (profile.get("playbook") or {}).get("notes") or "",
+            }
+            profile["decision_schema"] = pack.decision_schema_defaults()
     for key in (
         "ontology_project_id",
         "ontology_version_id",
@@ -176,6 +178,8 @@ def create_profile(payload: Dict[str, Any]) -> Dict[str, Any]:
         "evidence_policy",
         "decision_schema",
         "memory_notes",
+        "domain_pack",
+        "weave_domain",
     ):
         if key in payload and payload[key] is not None:
             profile[key] = payload[key]
@@ -208,6 +212,8 @@ def update_profile(context_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
         "memory_notes",
         "agent_bindings",
         "status",
+        "domain_pack",
+        "weave_domain",
     }
     for key, value in patch.items():
         if key in allowed:

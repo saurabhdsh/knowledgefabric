@@ -5023,6 +5023,14 @@ async def query_knowledge_base(
                         answer=answer,
                         entities=result.get("entities") or [],
                         entity_rows=result.get("entity_rows") or [],
+                        weave_domain=(
+                            (
+                                fabric.get("weave_domain")
+                                or fabric.get("fabric_kind")
+                            )
+                            if isinstance(fabric, dict)
+                            else None
+                        ),
                     )
                     if locked_decision and locked_decision.get("confidence_0_1") is not None:
                         result["confidence"] = float(locked_decision["confidence_0_1"])
