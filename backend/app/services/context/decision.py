@@ -208,7 +208,11 @@ def _is_itsm_playbook(profile: Dict[str, Any]) -> bool:
         return True
     purpose = _norm(profile.get("purpose")).lower()
     name = _norm(profile.get("name")).lower()
-    return "servicenow" in purpose or "incident" in purpose or "itsm" in name or "servicenow" in name
+    hay = f"{purpose} {name}"
+    return any(
+        token in hay
+        for token in ("servicenow", "incident", "itsm", "itops", "bfsi", "cmdb")
+    )
 
 
 def extract_incident_facts(
@@ -227,16 +231,21 @@ def extract_incident_facts(
         "escalation": None,
         "cmdb_ci_id": None,
         "change_id": None,
+        "problem_id": None,
         "close_code": None,
         "hold_reason": None,
         "made_sla": None,
         "assignment_group": None,
+        "service_id": None,
+        "short_description": None,
+        "customer_impact_count": None,
         "incident_row_found": False,
         "sources": [],
     }
 
     q = query or ""
-    for m in re.finditer(r"\b(INC\d{5,})\b", q, re.I):
+    # ServiceNow INC0012345 and BFSI demo INC_00001 / INC-00001
+    for m in re.finditer(r"\b(INC[_-]?\d+)\b", q, re.I):
         facts["incident_number"] = facts["incident_number"] or m.group(1).upper()
 
     rows: List[Dict[str, Any]] = []
@@ -269,7 +278,7 @@ def extract_incident_facts(
             ).upper()
             facts["state"] = facts["state"] or _norm(_row_get(row, "state"))
             facts["priority"] = facts["priority"] or _norm(_row_get(row, "priority"))
-            major = _row_get(row, "major_incident")
+            major = _row_get(row, "major_incident", "is_major", "major")
             if major is not None and facts["major_incident"] is None:
                 if isinstance(major, bool):
                     facts["major_incident"] = major
@@ -280,12 +289,22 @@ def extract_incident_facts(
                 _row_get(row, "cmdb_ci_id", "ci_id")
             )
             facts["change_id"] = facts["change_id"] or _norm(_row_get(row, "change_id"))
-            facts["close_code"] = facts["close_code"] or _norm(_row_get(row, "close_code"))
+            facts["problem_id"] = facts["problem_id"] or _norm(_row_get(row, "problem_id"))
+            facts["close_code"] = facts["close_code"] or _norm(
+                _row_get(row, "close_code", "resolution_code")
+            )
             facts["hold_reason"] = facts["hold_reason"] or _norm(_row_get(row, "hold_reason"))
             facts["made_sla"] = facts["made_sla"] or _norm(_row_get(row, "made_sla"))
             facts["assignment_group"] = facts["assignment_group"] or _norm(
                 _row_get(row, "assignment_group", "assignment_group_id")
             )
+            facts["service_id"] = facts["service_id"] or _norm(_row_get(row, "service_id"))
+            facts["short_description"] = facts["short_description"] or _norm(
+                _row_get(row, "short_description", "description")
+            )
+            impact = _row_get(row, "customer_impact_count", "customers_impacted")
+            if impact not in (None, "") and facts["customer_impact_count"] is None:
+                facts["customer_impact_count"] = impact
             facts["sources"].append("row:incidents")
         if "escalation" in table:
             facts["escalation"] = facts["escalation"] or _norm(
@@ -303,6 +322,31 @@ def extract_incident_facts(
         if m:
             facts["state"] = m.group(1)
             facts["sources"].append("answer:state")
+    if facts["priority"] is None or facts["priority"] == "":
+        m = re.search(r"\bpriority\s*[:=]\s*(P?[1-4]|Critical|High)\b", text, re.I)
+        if m:
+            facts["priority"] = m.group(1)
+            facts["sources"].append("answer:priority")
+    if facts["major_incident"] is None:
+        if re.search(r"\b(is_major|major(?:\s+incident)?)\s*[:=]\s*(true|yes|1)\b", text, re.I) or re.search(
+            r"\bmajor incident\b", text, re.I
+        ):
+            facts["major_incident"] = True
+            facts["sources"].append("answer:major")
+    if not facts["service_id"]:
+        m = re.search(r"\b(SVC_[A-Z0-9]+)\b", text)
+        if m:
+            facts["service_id"] = m.group(1)
+            facts["sources"].append("answer:service_id")
+    if not facts["close_code"]:
+        m = re.search(
+            r"\b(?:resolution_code|close_code)\s*[:=]\s*([A-Za-z0-9 _/-]+)",
+            text,
+            re.I,
+        )
+        if m:
+            facts["close_code"] = m.group(1).strip()
+            facts["sources"].append("answer:close_code")
     if facts["incident_number"] and re.search(
         re.escape(str(facts["incident_number"])), text, re.I
     ):
@@ -352,10 +396,14 @@ def resolve_itsm_decision(
         "escalation",
         "cmdb_ci_id",
         "change_id",
+        "problem_id",
         "close_code",
         "hold_reason",
         "made_sla",
         "assignment_group",
+        "service_id",
+        "short_description",
+        "customer_impact_count",
     ):
         if facts.get(key) not in (None, ""):
             evidence_fields.append(key)
@@ -373,7 +421,13 @@ def resolve_itsm_decision(
 
     state = _norm(facts.get("state")).lower()
     priority = _norm(facts.get("priority"))
-    pri_critical = priority.startswith("1") or priority.upper().startswith("P1")
+    pri_u = priority.upper().replace(" ", "")
+    pri_critical = (
+        priority.startswith("1")
+        or pri_u.startswith("P1")
+        or pri_u in {"CRITICAL", "1 - CRITICAL"}
+    )
+    pri_high = pri_critical or priority.startswith("2") or pri_u.startswith("P2") or pri_u in {"HIGH"}
     major = bool(facts.get("major_incident"))
     try:
         esc_level = int(float(_norm(facts.get("escalation") or "0") or 0))
@@ -384,44 +438,36 @@ def resolve_itsm_decision(
     close_code = _norm(facts.get("close_code"))
     hold_reason = _norm(facts.get("hold_reason"))
     made_sla = _norm(facts.get("made_sla")).lower()
+    service_id = _norm(facts.get("service_id")).upper()
+    short_desc = _norm(facts.get("short_description")).lower()
+    close_l = close_code.lower()
+    rollback_fix = any(
+        token in close_l
+        for token in ("rollback", "permanent fix", "workaround", "vendor defect", "config fix", "capacity")
+    )
+    critical_rail = service_id in {
+        "SVC_CARDAUTH",
+        "SVC_CBS",
+        "SVC_UPI",
+        "SVC_ATM",
+        "SVC_SWIFT",
+        "SVC_IMPS",
+    } or any(
+        token in short_desc
+        for token in ("card switch", "authorization timeout", "core banking", "eod", "upi", "hsm")
+    )
 
-    if state in {"resolved", "closed"} and close_code and change_id:
-        return {
-            "decision": _ok("auto_resolve"),
-            "confidence_0_1": 0.94,
-            "evidence_fields": evidence_fields,
-            "reasoning_one_line": (
-                f"Incident {facts.get('incident_number')} is {facts.get('state')} with "
-                f"close_code and change {change_id} — auto_resolve."
-            ),
-            "resolver": "deterministic",
-            "facts": facts,
-        }
-
-    if state in {"on hold"} or (state in {"new", "in progress"} and not cmdb):
-        return {
-            "decision": _ok("hold"),
-            "confidence_0_1": 0.91,
-            "evidence_fields": evidence_fields,
-            "reasoning_one_line": (
-                f"Incident {facts.get('incident_number')} is hold-eligible "
-                f"({facts.get('state')}"
-                + (f"; {hold_reason}" if hold_reason else "")
-                + ("; missing cmdb_ci" if not cmdb else "")
-                + ") — hold."
-            ),
-            "resolver": "deterministic",
-            "facts": facts,
-        }
-
-    if pri_critical and state in {"new", "in progress"} and (major or esc_level >= 1 or made_sla == "false"):
+    # P1/major payment-rail or MIM posture → escalate (even if already Resolved).
+    if pri_critical and (major or esc_level >= 1 or made_sla == "false" or critical_rail):
         return {
             "decision": _ok("escalate"),
             "confidence_0_1": 0.95,
             "evidence_fields": evidence_fields,
             "reasoning_one_line": (
-                f"P1 incident {facts.get('incident_number')} open with "
-                f"major/escalation/SLA risk — escalate."
+                f"P1 incident {facts.get('incident_number')} with "
+                f"{'major/MIM' if major else 'critical rail/SLA'} posture"
+                + (f" on {service_id}" if service_id else "")
+                + " — escalate."
             ),
             "resolver": "deterministic",
             "facts": facts,
@@ -430,9 +476,68 @@ def resolve_itsm_decision(
     if pri_critical and state in {"new", "in progress"}:
         return {
             "decision": _ok("escalate"),
-            "confidence_0_1": 0.8,
+            "confidence_0_1": 0.9,
             "evidence_fields": evidence_fields,
             "reasoning_one_line": f"Open P1 incident {facts.get('incident_number')} — escalate.",
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    # Resolved/closed with verified fix + change, and not a P1/major MIM case.
+    if state in {"resolved", "closed"} and change_id and (close_code or rollback_fix) and not major:
+        return {
+            "decision": _ok("auto_resolve"),
+            "confidence_0_1": 0.94,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"Incident {facts.get('incident_number')} is {facts.get('state')} with "
+                f"fix/rollback evidence and change {change_id} — auto_resolve."
+            ),
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    if state in {"resolved", "closed"} and change_id and rollback_fix and pri_high and not pri_critical:
+        return {
+            "decision": _ok("auto_resolve"),
+            "confidence_0_1": 0.92,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"P2 incident {facts.get('incident_number')} resolved via change rollback "
+                f"{change_id} — auto_resolve."
+            ),
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    if state in {"on hold"} or (
+        state in {"new", "in progress"} and not cmdb and not service_id and not pri_critical
+    ):
+        return {
+            "decision": _ok("hold"),
+            "confidence_0_1": 0.91,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"Incident {facts.get('incident_number')} is hold-eligible "
+                f"({facts.get('state')}"
+                + (f"; {hold_reason}" if hold_reason else "")
+                + ("; missing cmdb_ci" if not cmdb and not service_id else "")
+                + ") — hold."
+            ),
+            "resolver": "deterministic",
+            "facts": facts,
+        }
+
+    # Open non-P1 capacity/backlog work (e.g. AML queue) → hold.
+    if state in {"new", "in progress", "on hold"} and not pri_critical:
+        return {
+            "decision": _ok("hold"),
+            "confidence_0_1": 0.88,
+            "evidence_fields": evidence_fields,
+            "reasoning_one_line": (
+                f"Open {facts.get('priority') or 'non-P1'} incident "
+                f"{facts.get('incident_number')} still in progress — hold."
+            ),
             "resolver": "deterministic",
             "facts": facts,
         }

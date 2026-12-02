@@ -128,7 +128,18 @@ def _looks_like_itsm(*, name: str, purpose: str, fabric_name: str = "") -> bool:
     hay = f"{name} {purpose} {fabric_name}".lower()
     return any(
         token in hay
-        for token in ("servicenow", "incident", "itsm", "escalation", "cmdb")
+        for token in (
+            "servicenow",
+            "incident",
+            "itsm",
+            "escalation",
+            "cmdb",
+            "itops",
+            "bfsi",
+            "upi",
+            "core banking",
+            "card switch",
+        )
     )
 
 
