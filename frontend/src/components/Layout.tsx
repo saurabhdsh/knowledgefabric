@@ -53,13 +53,23 @@ const PERF_LITE_KEY = 'weave_perf_lite';
 
 function readPerfLitePreference(): boolean {
   try {
-    const stored = window.sessionStorage.getItem(PERF_LITE_KEY);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === '1' || params.get('smooth') === '1') return true;
+    if (params.get('demo') === '0' || params.get('smooth') === '0') return false;
+  } catch {
+    /* ignore */
+  }
+  try {
+    // localStorage so Teams rejoin / new tab keeps demo mode across the session day.
+    const stored =
+      window.localStorage.getItem(PERF_LITE_KEY) ??
+      window.sessionStorage.getItem(PERF_LITE_KEY);
     if (stored === '1') return true;
     if (stored === '0') return false;
   } catch {
     /* ignore */
   }
-  // Default ON — company laptops + browser window share choke on glass blur.
+  // Default ON — company laptops + Teams window share choke on glass blur.
   return true;
 }
 
@@ -81,6 +91,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     root.classList.toggle('weave-perf-lite', perfLite);
     root.classList.toggle('weave-perf-full', !perfLite);
     try {
+      window.localStorage.setItem(PERF_LITE_KEY, perfLite ? '1' : '0');
       window.sessionStorage.setItem(PERF_LITE_KEY, perfLite ? '1' : '0');
     } catch {
       /* ignore */
@@ -323,7 +334,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           className="weave-main-scroll flex-1 overflow-y-auto overflow-x-hidden pt-[4.75rem] pb-3 sm:pt-[5rem] sm:pb-4"
         >
           <div
-            key={location.pathname}
+            key={perfLite ? 'demo-stable' : location.pathname}
             className="kf-page-in mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"
           >
             {children}
@@ -341,14 +352,14 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             <button
               type="button"
               onClick={() => setPerfLite((v) => !v)}
-              title="Turn on before screen-sharing a demo — disables glass blur and heavy motion"
-              className={`hidden rounded-full border px-2.5 py-0.5 sm:inline-flex ${
+              title="Keep ON for Microsoft Teams window share — disables glass blur and motion that cause flicker"
+              className={`inline-flex rounded-full border px-2.5 py-0.5 ${
                 perfLite
-                  ? 'border-[rgba(62,207,155,0.4)] text-[#3ecf9b]'
-                  : 'border-white/15 text-[#8b9cb0] hover:text-[#e8edf4]'
+                  ? 'border-[rgba(62,207,155,0.45)] bg-[rgba(62,207,155,0.12)] text-[#3ecf9b]'
+                  : 'border-[rgba(240,137,132,0.45)] bg-[rgba(240,137,132,0.1)] text-[#f08984]'
               }`}
             >
-              {perfLite ? 'Smooth demo on' : 'Smooth demo'}
+              {perfLite ? 'Smooth demo on' : 'Smooth demo OFF — flicker risk'}
             </button>
             <div className="font-mono text-[#8b9cb0]">v0.1.0</div>
           </div>

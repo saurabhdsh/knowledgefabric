@@ -123,12 +123,21 @@ h1 {
 }
 
 /*
- * Demo / screen-share performance mode.
- * Window capture forces continuous compositing; backdrop-filter + SVG glow
- * filters are the usual hang source on company laptops during live demos.
+ * Demo / Teams screen-share performance mode (html.weave-perf-lite).
+ * Window capture re-composites every frame; glass blur, filters, and looping
+ * motion are the usual flicker/hang source on company laptops in Teams.
  */
 html.weave-perf-lite .weave-app-atmosphere {
-  background: #0c121c;
+  background: #0c121c !important;
+}
+
+html.weave-perf-lite .weave-topbar,
+html.weave-perf-lite .weave-topbar-scrolled {
+  background: #0c121c !important;
+}
+
+html.weave-perf-lite .weave-topbar-scrolled::after {
+  display: none !important;
 }
 
 html.weave-perf-lite .weave-main-scroll {
@@ -137,21 +146,50 @@ html.weave-perf-lite .weave-main-scroll {
 
 html.weave-perf-lite *:where(
   [class*='backdrop-blur'],
-  .card
+  .card,
+  .weave-topbar,
+  .or-shell,
+  .or-panel,
+  .or-hero
 ) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-html.weave-perf-lite .animate-pulse,
-html.weave-perf-lite .shimmer {
+/* Kill looping / entry motion that Teams capture re-encodes every frame. */
+html.weave-perf-lite *,
+html.weave-perf-lite *::before,
+html.weave-perf-lite *::after {
   animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+html.weave-perf-lite .kf-page-in,
+html.weave-perf-lite .kf-card-in,
+html.weave-perf-lite .animate-pulse,
+html.weave-perf-lite .animate-spin,
+html.weave-perf-lite .shimmer,
+html.weave-perf-lite [class*='or-'],
+html.weave-perf-lite [class*='login-'] {
+  animation: none !important;
+  transform: none !important;
+}
+
+html.weave-perf-lite svg [filter],
+html.weave-perf-lite .or-bond-dash,
+html.weave-perf-lite [style*='filter'],
+html.weave-perf-lite [class*='drop-shadow'],
+html.weave-perf-lite [class*='shadow-cyan'],
+html.weave-perf-lite [class*='shadow-['] {
+  filter: none !important;
+}
+
+html.weave-perf-lite * {
+  will-change: auto !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not(.weave-perf-full) {
-    /* Same path as lite when OS asks for reduced motion */
-  }
   html:not(.weave-perf-full) .weave-main-scroll {
     scroll-behavior: auto;
   }
