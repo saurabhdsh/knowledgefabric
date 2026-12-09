@@ -1467,11 +1467,6 @@ const FabricKnowledgeGraph: React.FC = () => {
           </div>
 
           <div className="relative overflow-hidden rounded-[28px] border border-white/15 bg-[#070b12] p-2 shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
-            {perfLite && (
-              <div className="mb-2 rounded-xl border border-[rgba(62,207,155,0.35)] bg-[rgba(62,207,155,0.1)] px-3 py-2 text-[11px] text-[#9af0ca]">
-                Smooth demo on — graph layout freezes after settle, caps at 60 nodes, and disables focus-hop rebuilds so Teams window share does not flicker.
-              </div>
-            )}
             <svg ref={svgRef} className="w-full h-[72vh] min-h-[560px] max-h-[820px]" />
 
             <div className="absolute top-3 left-3 rounded-xl p-3 border border-cyan-300/20 bg-[#0b1020] w-[250px]">
