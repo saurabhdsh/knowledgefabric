@@ -977,7 +977,8 @@ code {
   width: 42rem;
   height: 42rem;
   border-radius: 999px;
-  filter: none;
+  /* Decorative soft glow on login only — not backdrop-filter */
+  filter: blur(40px);
   opacity: 0.55;
 }
 
@@ -1025,6 +1026,8 @@ code {
   inset: 0;
   transform-style: preserve-3d;
   transform-origin: center top;
+  /* Static perspective pose — no breathe loop */
+  transform: rotateX(52deg) scale(1.06);
   animation: none;
 }
 
@@ -1041,10 +1044,8 @@ code {
   display: block;
   width: 200%;
   height: 100%;
-  animation-name: none;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  will-change: transform;
+  animation: none;
+  will-change: auto;
 }
 
 .login-wave__crest {
@@ -1064,6 +1065,7 @@ code {
     transparent 68%
   );
   mix-blend-mode: screen;
+  opacity: 0.75;
   animation: none;
 }
 
