@@ -454,7 +454,7 @@ const TestLLM: React.FC = () => {
       />
 
       <div className="relative mx-auto flex h-[calc(100vh-5.5rem)] max-w-[1400px] flex-col gap-3 pt-3">
-        <header className="flex shrink-0 items-center justify-between gap-3 rounded-[22px] border border-[rgba(148,163,184,0.14)] bg-[#101822]/78 px-5 py-3 shadow-[0_18px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
+        <header className="flex shrink-0 items-center justify-between gap-3 rounded-[22px] border border-[rgba(148,163,184,0.14)] bg-[#101822] px-5 py-3 shadow-[0_18px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]">
           <div className="min-w-0">
             <p className="text-xs uppercase tracking-[0.22em] text-[#5ec8f2]">
               <span className="weave-wordmark weave-wordmark--inline normal-case tracking-[-0.02em]">weave.</span>
@@ -506,7 +506,7 @@ const TestLLM: React.FC = () => {
 
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
           <aside
-            className={`${railOpen ? 'flex' : 'hidden'} min-h-0 flex-col gap-3 overflow-y-auto rounded-[26px] border border-[rgba(148,163,184,0.14)] bg-[#0c121c]/88 p-4 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.65)] backdrop-blur-2xl lg:flex`}
+            className={`${railOpen ? 'flex' : 'hidden'} min-h-0 flex-col gap-3 overflow-y-auto rounded-[26px] border border-[rgba(148,163,184,0.14)] bg-[#0c121c] p-4 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.65)] lg:flex`}
           >
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#8b9cb0]">1 · Fabric</p>
@@ -672,7 +672,7 @@ const TestLLM: React.FC = () => {
             </div>
           </aside>
 
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-[rgba(148,163,184,0.14)] bg-[#0c121c]/82 shadow-[0_24px_80px_-40px_rgba(0,0,0,0.7)] backdrop-blur-2xl">
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-[rgba(148,163,184,0.14)] bg-[#0c121c] shadow-[0_24px_80px_-40px_rgba(0,0,0,0.7)]">
             <div className="flex shrink-0 items-center justify-between border-b border-[rgba(148,163,184,0.12)] px-5 py-3">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#8b9cb0]">Conversation</p>
@@ -823,7 +823,7 @@ const TestLLM: React.FC = () => {
               )}
             </div>
 
-            <div className="shrink-0 border-t border-[rgba(148,163,184,0.12)] bg-[#0b0f16]/70 p-3 backdrop-blur-xl sm:p-4">
+            <div className="shrink-0 border-t border-[rgba(148,163,184,0.12)] bg-[#0b0f16] p-3 sm:p-4">
               <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-[26px] border border-[rgba(148,163,184,0.2)] bg-[#10141d]/85 p-2 shadow-[0_12px_40px_-24px_rgba(0,0,0,0.7)] focus-within:border-[rgba(94,200,242,0.4)]">
                 <textarea
                   ref={composerRef}

@@ -49,54 +49,22 @@ const navigation: Array<{
 
 const GROUP_ORDER: NavGroup[] = ['Home', 'Build', 'Understand', 'Use'];
 
-const PERF_LITE_KEY = 'weave_perf_lite';
-
-function readPerfLitePreference(): boolean {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('demo') === '1' || params.get('smooth') === '1') return true;
-    if (params.get('demo') === '0' || params.get('smooth') === '0') return false;
-  } catch {
-    /* ignore */
-  }
-  try {
-    // localStorage so Teams rejoin / new tab keeps demo mode across the session day.
-    const stored =
-      window.localStorage.getItem(PERF_LITE_KEY) ??
-      window.sessionStorage.getItem(PERF_LITE_KEY);
-    if (stored === '1') return true;
-    if (stored === '0') return false;
-  } catch {
-    /* ignore */
-  }
-  // Default ON — company laptops + Teams window share choke on glass blur.
-  return true;
-}
-
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [perfLite, setPerfLite] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? readPerfLitePreference() : false
-  );
   const mainRef = useRef<HTMLElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const { can } = useAuth();
 
+  // Enterprise solid / performance mode is the permanent default (no Smooth demo toggle).
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('weave-perf-lite', perfLite);
-    root.classList.toggle('weave-perf-full', !perfLite);
-    try {
-      window.localStorage.setItem(PERF_LITE_KEY, perfLite ? '1' : '0');
-      window.sessionStorage.setItem(PERF_LITE_KEY, perfLite ? '1' : '0');
-    } catch {
-      /* ignore */
-    }
-  }, [perfLite]);
+    root.classList.add('weave-perf-lite');
+    root.classList.remove('weave-perf-full');
+  }, []);
 
   const visibleNavigation = useMemo(
     () => navigation.filter((item) => can(item.feature)),
@@ -133,19 +101,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   };
 
   useEffect(() => {
-    setSidebarOpen(false);
-    setSearchOpen(false);
-    // Instant scroll reset keeps route changes feeling fluid (no mid-page jump).
-    const main = mainRef.current;
-    if (main) main.scrollTop = 0;
-    else window.scrollTo(0, 0);
-    setScrolled(false);
-  }, [location.pathname]);
-
-  useEffect(() => {
     const onScroll = () => {
-      const y = mainRef.current?.scrollTop ?? window.scrollY ?? 0;
-      setScrolled(y > 8);
+      const mainTop = mainRef.current?.scrollTop || 0;
+      const windowTop = window.scrollY || 0;
+      setScrolled(mainTop > 8 || windowTop > 8);
     };
     onScroll();
     const main = mainRef.current;
@@ -159,13 +118,12 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
   return (
     <div className="relative min-h-screen text-[#e8edf4] weave-app-shell">
-      {/* Full-bleed atmosphere so wide screens are not empty black gutters */}
       <div className="pointer-events-none fixed inset-0 -z-10 weave-app-atmosphere" aria-hidden />
 
       {/* Mobile sidebar */}
       <div className={`fixed inset-0 z-50 lg:hidden ${sidebarOpen ? 'block' : 'hidden'}`}>
         <div
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
+          className="fixed inset-0 bg-[#0c121c]/85"
           onClick={() => setSidebarOpen(false)}
         />
         <div className="fixed inset-y-0 left-0 flex w-72 flex-col bg-[#0c121c] rounded-r-3xl border-r border-[rgba(148,163,184,0.14)] shadow-2xl shadow-black/40">
@@ -180,7 +138,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             </div>
             <button
               onClick={() => setSidebarOpen(false)}
-              className="p-2 rounded-xl text-[#8b9cb0] hover:text-[#e8edf4] hover:bg-white/10 transition-colors duration-200"
+              className="p-2 rounded-xl text-[#8b9cb0] hover:text-[#e8edf4] hover:bg-white/10"
             >
               <XMarkIcon className="h-5 w-5" />
             </button>
@@ -201,7 +159,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                           to={item.href}
                           className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm ${
                             active
-                              ? 'bg-white/[0.08] text-[#e8edf4] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                              ? 'bg-white/[0.08] text-[#e8edf4]'
                               : 'text-[#9fb0c5] hover:bg-white/[0.04] hover:text-[#e8edf4]'
                           }`}
                           onClick={() => setSidebarOpen(false)}
@@ -225,18 +183,17 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </div>
       </div>
 
-      {/* Main content */}
       <div className="relative z-0 flex h-screen min-h-0 flex-col">
         <header
-          className={`weave-topbar fixed inset-x-0 top-0 z-40 px-3 pt-3 sm:px-5 transition-[padding,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`weave-topbar fixed inset-x-0 top-0 z-40 px-3 pt-3 sm:px-5 ${
             scrolled ? 'weave-topbar-scrolled pb-2' : 'pb-0'
           }`}
         >
           <div
-            className={`mx-auto flex h-14 max-w-7xl items-center gap-1.5 rounded-full border px-2.5 transition-[border-color,box-shadow,background-color] duration-300 ${
+            className={`mx-auto flex h-14 max-w-7xl items-center gap-1.5 rounded-full border px-2.5 ${
               scrolled
-                ? 'border-white/16 bg-[#101822] shadow-[0_12px_40px_rgba(0,0,0,0.32),0_0_0_1px_rgba(94,200,242,0.08),inset_0_1px_0_rgba(255,255,255,0.2)]'
-                : 'border-white/12 bg-[#101822] shadow-[0_18px_50px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.16)]'
+                ? 'border-white/16 bg-[#101822]'
+                : 'border-white/12 bg-[#101822]'
             }`}
           >
             <button
@@ -266,9 +223,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                           key={item.href}
                           to={item.href}
                           title={item.name}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[12px] font-medium tracking-[-0.01em] transition ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[12px] font-medium tracking-[-0.01em] ${
                             active
-                              ? 'bg-white/[0.1] text-[#e8edf4] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
+                              ? 'bg-white/[0.1] text-[#e8edf4]'
                               : 'text-[#8b9cb0] hover:bg-white/[0.05] hover:text-[#e8edf4]'
                           }`}
                         >
@@ -283,7 +240,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             </nav>
 
             <div className="relative ml-3 hidden shrink-0 md:block">
-              <div className="flex h-9 items-center rounded-full border border-white/10 bg-black/20 px-3 focus-within:border-[rgba(94,200,242,0.4)]">
+              <div className="flex h-9 items-center rounded-full border border-white/10 bg-[#0b0f16] px-3 focus-within:border-[rgba(94,200,242,0.4)]">
                 <MagnifyingGlassIcon className="h-3.5 w-3.5 text-[#8b9cb0]" />
                 <input
                   type="text"
@@ -302,11 +259,11 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                   }}
                   placeholder="Find"
                   aria-label="Find a page"
-                  className="ml-2 w-16 bg-transparent text-xs text-[#e8edf4] placeholder:text-[#8b9cb0] focus:w-36 focus:outline-none xl:w-28 xl:focus:w-40 transition-[width]"
+                  className="ml-2 w-16 bg-transparent text-xs text-[#e8edf4] placeholder:text-[#8b9cb0] focus:w-36 focus:outline-none xl:w-28 xl:focus:w-40"
                 />
               </div>
               {searchOpen && filteredSearchItems.length > 0 && (
-                <div className="absolute left-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f16] shadow-[0_18px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)]">
+                <div className="absolute left-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f16] shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
                   {filteredSearchItems.slice(0, 8).map((item) => (
                     <button
                       key={item.href}
@@ -328,20 +285,15 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           </div>
         </header>
 
-        {/* Page content — top padding clears the fixed menu; scrolls under the soft glass bar */}
         <main
           ref={mainRef}
           className="weave-main-scroll flex-1 overflow-y-auto overflow-x-hidden pt-[4.75rem] pb-3 sm:pt-[5rem] sm:pb-4"
         >
-          <div
-            key={perfLite ? 'demo-stable' : location.pathname}
-            className="kf-page-in mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"
-          >
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             {children}
           </div>
         </main>
 
-        {/* Bottom status strip */}
         <div className="h-9 border-t border-[rgba(148,163,184,0.1)] bg-[#0d141f] px-6">
           <div className="mx-auto flex h-full max-w-7xl items-center justify-between text-[11px]">
             <div className="flex items-center gap-2 text-[#e8edf4]">
@@ -349,18 +301,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               <span>System online</span>
               <span className="text-[#8b9cb0]">syncing knowledge index</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setPerfLite((v) => !v)}
-              title="Keep ON for Microsoft Teams window share — disables glass blur and motion that cause flicker"
-              className={`inline-flex rounded-full border px-2.5 py-0.5 ${
-                perfLite
-                  ? 'border-[rgba(62,207,155,0.45)] bg-[rgba(62,207,155,0.12)] text-[#3ecf9b]'
-                  : 'border-[rgba(240,137,132,0.45)] bg-[rgba(240,137,132,0.1)] text-[#f08984]'
-              }`}
-            >
-              {perfLite ? 'Smooth demo on' : 'Smooth demo OFF — flicker risk'}
-            </button>
             <div className="font-mono text-[#8b9cb0]">v0.1.0</div>
           </div>
         </div>
@@ -369,4 +309,4 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   );
 };
 
-export default Layout; 
+export default Layout;

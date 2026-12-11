@@ -54,6 +54,21 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Ban glass / backdrop-blur regressions
+        run: |
+          # Fail on Tailwind blur utilities or CSS blur filters in components/pages.
+          # Defense-in-depth rules in index.css that neutralize blur are allowed.
+          if rg -n --glob '*.tsx' --glob '*.ts' --glob '*.jsx' --glob '*.js' \
+              'backdrop-blur' src; then
+            echo "Enterprise UI forbids backdrop-blur in TS/JSX. Use solid surfaces."
+            exit 1
+          fi
+          if rg -n --glob '*.css' 'backdrop-filter:\s*blur\(' src \
+              | rg -v 'none !important'; then
+            echo "Enterprise UI forbids backdrop-filter: blur(...) in CSS."
+            exit 1
+          fi
+          echo "No backdrop-blur regressions in frontend/src"
       - name: Install and build
         run: |
           npm ci

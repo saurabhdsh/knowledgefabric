@@ -4,9 +4,9 @@ Document purpose: Authoritative UI/UX specification for the Weave (Knowledge Fab
 
 Source of truth: `frontend/src/` (React 18, TypeScript, Tailwind CSS 3.3)
 
-Last updated: 2026-05-30
+Last updated: 2026-12-11
 
-Version: 1.0
+Version: 1.1
 
 ---
 
@@ -14,12 +14,15 @@ Version: 1.0
 
 Weave UI is an enterprise dark-mode operator console — not a marketing site. The aesthetic is:
 
-- Dark, layered, glassmorphic surfaces on near-black backgrounds
-- Cyan-violet accent system (trust + intelligence)
+- Solid dark surfaces (`#0c121c` / `#101822`) on near-black backgrounds — **no glass / `backdrop-blur`**
+- Cyan accents for trust + intelligence (borders and highlights, not glow filters)
 - High information density without clutter
 - Uppercase micro-labels for section hierarchy
-- Rounded corners (xl/2xl) and subtle inset highlights
-- Motion: 200–300ms transitions; spinners for async; hover lift on cards
+- Rounded corners (xl/2xl) and subtle borders
+- Motion: loading spinners only; no ambient loops (enterprise / Teams capture safe)
+- Knowledge Graph: settle once, freeze layout, capped interactive sample
+
+**Banned in new UI:** `backdrop-blur`, `backdrop-filter`, multi-layer cyan glow filters, looping CSS motion, continuous D3 force ticks after settle.
 
 Product tone: Command center for knowledge operations — fabrics, ontology, graphs, retrieval, governance.
 
@@ -82,15 +85,11 @@ Some pages (Fabrics) add their own `max-w-7xl mx-auto` inside main — equivalen
 | App root | `#040508` |
 | Body gradient | radial: `#162033` → `#0d1420` → `#090e16` |
 | #root overlay | linear gradient rgba(6,11,19,0.92) → rgba(8,12,20,0.96) |
-| Shell header/footer | `#080a10` at 85–90% opacity + backdrop-blur-2xl |
+| Shell header/footer | Solid `#0c121c` / `#101822` (opaque; no blur) |
 
-### 3.4 Decorative ambient blobs (optional per page)
+### 3.4 Decorative ambient blobs
 
-Used on Fabrics and hero pages:
-
-- Fixed inset-0 pointer-events-none -z-10
-- Three blurred circles: cyan `#5ec8f2/10`, violet `#9b8bd4/10`, green `#3ecf9b/10`
-- blur-3xl, positioned top-left, top-right, bottom
+Do not use animated / heavily blurred ambient blobs in the operator console. Prefer a flat `--surface-0` atmosphere.
 
 ---
 
@@ -249,26 +248,21 @@ Global base font size: 15px (`html { font-size: 15px }`).
 
 ```
 rounded-2xl
-border border-[rgba(148,163,184,0.11)]
-bg-[#10141d]/75
-backdrop-blur-xl
-shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]
+border border-[rgba(148,163,184,0.14)]
+bg-[#101822]
 ```
 
 Optional hover (fabric cards):
 
 ```
 hover:border-[rgba(148,163,184,0.2)]
-hover:-translate-y-0.5
-transition-all duration-300
 ```
 
-### 7.2 Glass header/footer
+### 7.2 Solid header/footer
 
 ```
 border-b border-[rgba(148,163,184,0.09–0.1)]
-bg-[#080a10]/85–90
-backdrop-blur-2xl
+bg-[#0c121c]
 sticky top-0 z-40
 ```
 
@@ -484,7 +478,7 @@ Label expand animation: `max-w-0 opacity-0` → `max-w-[180px] opacity-100`, dur
 
 Width: w-72
 
-Background: `#080a10/95` + backdrop-blur-2xl
+Background: solid `#0c121c` / `#101822`
 
 Left accent: 0.5px vertical brand gradient
 
@@ -533,7 +527,7 @@ Spacing below header: space-y-6 for page content.
 ### 10.2 Hero page header (fabrics, knowledge)
 
 ```text
-[optional centered icon in circular glass container]
+[optional centered icon in circular solid container]
 [eyebrow — centered]
 [h1 — 4xl semibold centered]
 [subtitle — centered max-w-3xl]
@@ -769,12 +763,12 @@ Use this checklist when building a new app with the same Weave UI:
 - [ ] 15px root font size
 - [ ] Cyan `#5ec8f2` primary accent throughout
 - [ ] Semantic status colors (green/cyan/red/neutral)
-- [ ] rounded-2xl cards with inset highlight shadow
-- [ ] backdrop-blur on shell and cards
+- [ ] rounded-2xl solid cards (`#101822`)
+- [ ] No backdrop-blur / glass on shell or cards
 
 ### Shell
 
-- [ ] Sticky glass header h-16
+- [ ] Sticky solid header
 - [ ] Icon ribbon nav with expandable labels (desktop)
 - [ ] Mobile drawer w-72 with gradient accent stripe
 - [ ] Bottom status strip h-9
@@ -860,7 +854,7 @@ Not yet implemented — spec for future screens using same design system:
 |--------|------------------|---------|
 | Insights Studio | `/insights` | Tabbed stat panels per §10.3 + §10.8 |
 | Lineage Explorer | `/insights/lineage` | Drill-down table + evidence panel |
-| SSO login | `/login` | Centered glass card on deep bg |
+| SSO login | `/login` | Centered solid card on deep bg |
 | RBAC admin | `/settings/roles` | Table + form controls per §8.3 |
 | Agent session viewer | `/agent/sessions` | List + detail drawer |
 

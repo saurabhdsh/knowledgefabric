@@ -66,133 +66,89 @@ h1 {
   background: #0c121c;
 }
 
-/* App shell: soft slate canvas instead of empty black side gutters */
+/* Enterprise solid surfaces — no glass / backdrop-filter in the operator console */
+:root {
+  --surface-0: #0c121c;
+  --surface-1: #101822;
+  --surface-2: #0b0f16;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --text-primary: #e8edf4;
+  --text-muted: #8b9cb0;
+}
+
 .weave-app-shell {
-  background: transparent;
+  background: var(--surface-0);
 }
 
 .weave-app-atmosphere {
-  background:
-    radial-gradient(ellipse 70% 55% at 50% -8%, rgba(94, 200, 242, 0.14), transparent 55%),
-    radial-gradient(ellipse 45% 40% at 0% 40%, rgba(72, 110, 150, 0.12), transparent 60%),
-    radial-gradient(ellipse 45% 40% at 100% 55%, rgba(62, 140, 160, 0.1), transparent 60%),
-    linear-gradient(180deg, #121a28 0%, #0e1520 42%, #0c121c 100%);
+  background: var(--surface-0);
 }
 
-/* Soft glass top bar — stays fixed; content scrolls underneath */
+/* Opaque top bar — fixed; content scrolls underneath */
 .weave-topbar {
-  background: linear-gradient(
-    180deg,
-    rgba(12, 18, 28, 0.55) 0%,
-    rgba(12, 18, 28, 0.18) 70%,
-    transparent 100%
-  );
+  background: var(--surface-0);
 }
 
 .weave-topbar-scrolled {
-  background: linear-gradient(
-    180deg,
-    rgba(12, 18, 28, 0.82) 0%,
-    rgba(12, 18, 28, 0.45) 75%,
-    transparent 100%
-  );
+  background: var(--surface-0);
 }
 
 .weave-topbar-scrolled::after {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  left: 8%;
-  right: 8%;
-  bottom: 0;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(94, 200, 242, 0.28),
-    rgba(148, 163, 184, 0.2),
-    rgba(94, 200, 242, 0.28),
-    transparent
-  );
-  opacity: 0.85;
+  display: none;
 }
 
 .weave-main-scroll {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
 }
 
-/*
- * Demo / Teams screen-share performance mode (html.weave-perf-lite).
- * Window capture re-composites every frame; glass blur, filters, and looping
- * motion are the usual flicker/hang source on company laptops in Teams.
- */
-html.weave-perf-lite .weave-app-atmosphere {
-  background: #0c121c !important;
+.weave-surface {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
 }
 
-html.weave-perf-lite .weave-topbar,
-html.weave-perf-lite .weave-topbar-scrolled {
-  background: #0c121c !important;
-}
-
-html.weave-perf-lite .weave-topbar-scrolled::after {
-  display: none !important;
-}
-
-html.weave-perf-lite .weave-main-scroll {
-  scroll-behavior: auto;
-}
-
-html.weave-perf-lite *:where(
-  [class*='backdrop-blur'],
-  .card,
-  .weave-topbar,
-  .or-shell,
-  .or-panel,
-  .or-hero
-) {
+/* Neutralize any residual glass utilities if reintroduced on a node */
+.weave-app-shell .card,
+.weave-app-shell .or-shell,
+.weave-app-shell .or-panel,
+.weave-app-shell .or-hero {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-/* Kill looping / entry motion that Teams capture re-encodes every frame. */
-html.weave-perf-lite *,
-html.weave-perf-lite *::before,
-html.weave-perf-lite *::after {
+/* Ambient motion off by default — keep loading spinners only */
+.weave-app-shell .kf-page-in,
+.weave-app-shell .kf-card-in,
+.weave-app-shell .shimmer,
+.weave-app-shell [class*='or-'],
+.weave-app-shell [class*='login-'],
+.weave-app-shell .animate-pulse {
   animation: none !important;
-  transition: none !important;
-  scroll-behavior: auto !important;
 }
 
-html.weave-perf-lite .kf-page-in,
-html.weave-perf-lite .kf-card-in,
-html.weave-perf-lite .animate-pulse,
-html.weave-perf-lite .animate-spin,
-html.weave-perf-lite .shimmer,
-html.weave-perf-lite [class*='or-'],
-html.weave-perf-lite [class*='login-'] {
-  animation: none !important;
-  transform: none !important;
+.weave-app-shell .shimmer {
+  background: var(--surface-1);
 }
 
-html.weave-perf-lite svg [filter],
-html.weave-perf-lite .or-bond-dash,
-html.weave-perf-lite [style*='filter'],
-html.weave-perf-lite [class*='drop-shadow'],
-html.weave-perf-lite [class*='shadow-cyan'],
-html.weave-perf-lite [class*='shadow-['] {
-  filter: none !important;
-}
-
-html.weave-perf-lite * {
+.weave-app-shell * {
   will-change: auto !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not(.weave-perf-full) .weave-main-scroll {
-    scroll-behavior: auto;
+  .weave-app-shell *,
+  .weave-app-shell *::before,
+  .weave-app-shell *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
+}
+
+/* Legacy class kept so older pages / Graph still detect enterprise mode */
+html.weave-perf-lite .weave-app-atmosphere,
+html.weave-perf-lite .weave-topbar,
+html.weave-perf-lite .weave-topbar-scrolled {
+  background: var(--surface-0) !important;
 }
 
 code {
@@ -229,7 +185,7 @@ code {
 }
 
 .shimmer {
-  animation: shimmer 1.5s ease-in-out infinite;
+  animation: none;
   background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
   background-size: 1000px 100%;
 }
@@ -249,8 +205,7 @@ code {
 
 .card {
   @apply rounded-xl shadow-sm border border-gray-200 p-6;
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(8px);
+  background: var(--surface-1);
 }
 
 .input-field {
@@ -330,28 +285,9 @@ code {
     0 24px 60px -28px rgba(0, 0, 0, 0.65);
 }
 
-.ontology-result .or-shell::before {
-  content: '';
-  position: absolute;
-  inset: -40% -20% auto auto;
-  width: 55%;
-  height: 70%;
-  background: radial-gradient(circle, rgba(94, 200, 242, 0.18), transparent 68%);
-  animation: or-drift 14s ease-in-out infinite;
-  pointer-events: none;
-  z-index: 0;
-}
-
+.ontology-result .or-shell::before,
 .ontology-result .or-shell::after {
-  content: '';
-  position: absolute;
-  inset: auto auto -35% -15%;
-  width: 50%;
-  height: 65%;
-  background: radial-gradient(circle, rgba(62, 207, 155, 0.12), transparent 70%);
-  animation: or-drift 18s ease-in-out infinite reverse;
-  pointer-events: none;
-  z-index: 0;
+  display: none;
 }
 
 .ontology-result .or-shell > * {
@@ -366,7 +302,6 @@ code {
   border-radius: 999px;
   background: rgba(8, 12, 20, 0.65);
   border: 1px solid var(--or-line);
-  backdrop-filter: blur(12px);
   overflow-x: auto;
 }
 
@@ -400,7 +335,7 @@ code {
 }
 
 .ontology-result .or-card {
-  animation: or-rise 0.45s ease both;
+  animation: none;
   border-radius: 1.1rem;
   border: 1px solid var(--or-line);
   background:
@@ -432,7 +367,7 @@ code {
     transparent
   );
   background-size: 200% 100%;
-  animation: or-shimmer-line 4.5s linear infinite;
+  animation: none;
 }
 
 .ontology-result .or-view-cta {
@@ -449,7 +384,7 @@ code {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
-  animation: or-pulse-soft 3.2s ease-in-out infinite;
+  animation: none;
 }
 
 .ontology-result .or-view-cta:hover {
@@ -549,7 +484,7 @@ code {
   background:
     radial-gradient(120% 80% at 50% -20%, rgba(94, 200, 242, 0.12), transparent 55%),
     linear-gradient(160deg, rgba(255, 255, 255, 0.04), rgba(8, 12, 20, 0.55));
-  animation: or-bond-rise 0.5s ease both;
+  animation: none;
   transition: opacity 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
 }
 
@@ -560,7 +495,7 @@ code {
 
 .ontology-result .or-bond.is-dimmed {
   opacity: 0.28;
-  filter: grayscale(0.35);
+  filter: none;
 }
 
 .ontology-result .or-bond.is-selected {
@@ -641,7 +576,7 @@ code {
 
 .ontology-result .or-bond__arc {
   stroke-dasharray: 6 6;
-  animation: or-bond-dash 2.8s linear infinite;
+  animation: none;
 }
 
 .ontology-result .or-bond__pulse {
@@ -660,7 +595,6 @@ code {
   border-radius: 999px;
   border: 1px solid rgba(94, 200, 242, 0.35);
   background: rgba(6, 10, 18, 0.88);
-  backdrop-filter: blur(8px);
   box-shadow: 0 10px 28px -16px rgba(94, 200, 242, 0.55);
 }
 
@@ -759,7 +693,7 @@ code {
   grid-template-columns: 4.25rem minmax(0, 1fr);
   gap: 0.45rem;
   align-items: stretch;
-  animation: ctx-ev-rise 0.45s ease both;
+  animation: none;
 }
 
 .ctx-studio .ctx-ev__rail {
@@ -1005,7 +939,7 @@ code {
 }
 
 .kf-status-line {
-  animation: kf-status-in 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: none;
 }
 
 /* Opacity-only page enter — never use transform here: it creates a containing
@@ -1021,7 +955,7 @@ code {
 }
 
 .kf-page-in {
-  animation: kf-page-in 0.22s ease-out both;
+  animation: none;
 }
 
 @keyframes kf-card-in {
@@ -1034,7 +968,7 @@ code {
 }
 
 .kf-card-in {
-  animation: kf-card-in 0.28s ease-out both;
+  animation: none;
 }
 
 .login-waves {
@@ -1050,7 +984,7 @@ code {
   width: 42rem;
   height: 42rem;
   border-radius: 999px;
-  filter: blur(40px);
+  filter: none;
   opacity: 0.55;
 }
 
@@ -1098,7 +1032,7 @@ code {
   inset: 0;
   transform-style: preserve-3d;
   transform-origin: center top;
-  animation: login-floor-breathe 36s ease-in-out infinite;
+  animation: none;
 }
 
 .login-wave {
@@ -1114,7 +1048,7 @@ code {
   display: block;
   width: 200%;
   height: 100%;
-  animation-name: login-wave-drift;
+  animation-name: none;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   will-change: transform;
@@ -1137,7 +1071,7 @@ code {
     transparent 68%
   );
   mix-blend-mode: screen;
-  animation: login-sheen 48s ease-in-out infinite;
+  animation: none;
 }
 
 .login-waves__vignette {

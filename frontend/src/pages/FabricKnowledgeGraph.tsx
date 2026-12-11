@@ -696,23 +696,10 @@ const FabricKnowledgeGraph: React.FC = () => {
     selectedNodeRef.current = selectedNode;
   }, [selectedNode]);
 
-  // Track Smooth demo / Teams mode so the graph can freeze layout under capture.
-  const [perfLite, setPerfLite] = useState(() =>
-    typeof document !== 'undefined' && document.documentElement.classList.contains('weave-perf-lite')
-  );
+  // Focus-hop rebuilds the whole force layout on every node click — avoid by default.
   useEffect(() => {
-    const sync = () =>
-      setPerfLite(document.documentElement.classList.contains('weave-perf-lite'));
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => obs.disconnect();
-  }, []);
-
-  // Focus-hop rebuilds the whole force layout on every node click — kills Teams share.
-  useEffect(() => {
-    if (perfLite && focusHops !== 0) setFocusHops(0);
-  }, [perfLite, focusHops]);
+    if (focusHops !== 0) setFocusHops(0);
+  }, [focusHops]);
 
   useEffect(() => {
     if (!svgRef.current) return;
@@ -721,7 +708,7 @@ const FabricKnowledgeGraph: React.FC = () => {
 
     const width = 1280;
     const height = 760;
-    const lite = perfLite;
+    const lite = true;
     const DEMO_NODE_CAP = 60;
     let layoutNodes = visibleGraph.nodes;
     let layoutEdges = visibleGraph.edges;
@@ -1001,10 +988,10 @@ const FabricKnowledgeGraph: React.FC = () => {
       if (pulseNode) pulseNode.interrupt();
       simulation.stop();
     };
-  }, [visibleGraph, searchTerm, perfLite]);
+  }, [visibleGraph, searchTerm]);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-white/[0.05] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-[#101822] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Knowledge Graph</h1>
@@ -1015,7 +1002,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                   ? 'border-[rgba(62,207,155,0.35)] bg-[rgba(62,207,155,0.14)] text-[#3ecf9b]'
                   : graphType === 'stale_schema' || graphType === 'exploratory'
                   ? 'border-[rgba(232,184,74,0.4)] bg-[rgba(232,184,74,0.12)] text-[#e8b84a]'
-                  : 'border-[rgba(148,163,184,0.25)] bg-white/[0.05] text-[#8b9cb0]'
+                  : 'border-[rgba(148,163,184,0.25)] bg-[#101822] text-[#8b9cb0]'
               }`}
             >
               {GRAPH_TYPE_LABELS[graphType] || graphType}
@@ -1030,7 +1017,7 @@ const FabricKnowledgeGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={startRename}
-                className="rounded-md border border-[rgba(148,163,184,0.25)] bg-white/[0.05] px-2 py-1 text-[11px] text-[#cbd5e1] hover:bg-white/[0.08]"
+                className="rounded-md border border-[rgba(148,163,184,0.25)] bg-[#101822] px-2 py-1 text-[11px] text-[#cbd5e1] hover:bg-[#101822]"
               >
                 Rename
               </button>
@@ -1063,7 +1050,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                 type="button"
                 onClick={cancelRename}
                 disabled={renameSaving}
-                className="rounded-md border border-[rgba(148,163,184,0.25)] bg-white/[0.05] px-2 py-1 text-[11px] text-[#cbd5e1] disabled:opacity-50"
+                className="rounded-md border border-[rgba(148,163,184,0.25)] bg-[#101822] px-2 py-1 text-[11px] text-[#cbd5e1] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1072,7 +1059,7 @@ const FabricKnowledgeGraph: React.FC = () => {
           {renameError && <p className="mt-1 text-xs text-[#fca5a5]">{renameError}</p>}
           {guardrailsError && <p className="mt-1 text-xs text-[#fca5a5]">{guardrailsError}</p>}
         </div>
-        <Link to="/fabrics" className="px-4 py-2 rounded-lg border border-[rgba(148,163,184,0.2)] bg-white/[0.03] text-[#cbd5e1] hover:bg-white/[0.05]">
+        <Link to="/fabrics" className="px-4 py-2 rounded-lg border border-[rgba(148,163,184,0.2)] bg-white/[0.03] text-[#cbd5e1] hover:bg-[#101822]">
           Back to Fabrics
         </Link>
       </div>
@@ -1102,7 +1089,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                   className={`rounded-full border px-3 py-1 text-xs ${
                     activeView === v.id
                       ? 'border-[rgba(94,200,242,0.45)] bg-[rgba(94,200,242,0.18)] text-[#cfefff]'
-                      : 'border-[rgba(148,163,184,0.25)] bg-white/[0.03] text-[#8b9cb0] hover:bg-white/[0.06]'
+                      : 'border-[rgba(148,163,184,0.25)] bg-white/[0.03] text-[#8b9cb0] hover:bg-[#101822]'
                   }`}
                 >
                   {v.label}
@@ -1355,7 +1342,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                   type="button"
                   onClick={() => setIsEditingGuardrails(false)}
                   disabled={guardrailsSaving}
-                  className="rounded-md border border-[rgba(148,163,184,0.25)] bg-white/[0.05] px-3 py-1.5 text-xs text-[#cbd5e1] disabled:opacity-50"
+                  className="rounded-md border border-[rgba(148,163,184,0.25)] bg-[#101822] px-3 py-1.5 text-xs text-[#cbd5e1] disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -1478,17 +1465,17 @@ const FabricKnowledgeGraph: React.FC = () => {
               <p className="text-xs text-slate-100/90">Chunks: <span className="font-semibold text-amber-200">{fabricDetails?.total_chunks ?? 0}</span></p>
             </div>
 
-            <div className="absolute top-3 right-3 rounded-xl border border-[rgba(148,163,184,0.25)] bg-[#0b0f16]/92 backdrop-blur px-2 py-2">
+            <div className="absolute top-3 right-3 rounded-xl border border-[rgba(148,163,184,0.25)] bg-[#0b0f16] px-2 py-2">
               <div ref={zoomLabelRef} className="text-[11px] text-[#8b9cb0] mb-1">Zoom {zoomLevel.toFixed(2)}x</div>
               <div className="flex items-center gap-1">
-                <button type="button" onClick={() => applyZoom(0.82)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-white/[0.08]">-</button>
-                <button type="button" onClick={() => applyZoom(1.2)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-white/[0.08]">+</button>
-                <button type="button" onClick={resetZoom} className="h-8 px-2 rounded border border-[rgba(148,163,184,0.2)] text-[11px] text-[#cbd5e1] hover:bg-white/[0.08]">Reset</button>
+                <button type="button" onClick={() => applyZoom(0.82)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-[#101822]">-</button>
+                <button type="button" onClick={() => applyZoom(1.2)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-[#101822]">+</button>
+                <button type="button" onClick={resetZoom} className="h-8 px-2 rounded border border-[rgba(148,163,184,0.2)] text-[11px] text-[#cbd5e1] hover:bg-[#101822]">Reset</button>
               </div>
             </div>
 
             {legendItems.length > 0 && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border border-[rgba(148,163,184,0.22)] bg-[#0b0f16]/88 backdrop-blur px-3 py-2 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#9fb0c5] max-w-[90%]">
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border border-[rgba(148,163,184,0.22)] bg-[#0b0f16] px-3 py-2 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#9fb0c5] max-w-[90%]">
                 {legendItems.map((item) => (
                   <span key={item.key} className="inline-flex items-center gap-1">
                     {item.kind === 'node' ? (
@@ -1512,7 +1499,7 @@ const FabricKnowledgeGraph: React.FC = () => {
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-white/[0.07] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl lg:col-span-5">
+            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-5">
               <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Brief</p>
@@ -1526,7 +1513,7 @@ const FabricKnowledgeGraph: React.FC = () => {
               </div>
             </section>
 
-            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-white/[0.07] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl lg:col-span-3">
+            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-3">
               <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
               <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Connections</p>
               <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Top Entities</h3>
@@ -1535,7 +1522,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                   <p className="text-[12px] text-[#8b9cb0]">Entities appear after the graph is published.</p>
                 )}
                 {(analytics?.top_entities || []).map((entity) => (
-                  <div key={`${entity.type || 'node'}-${entity.label}`} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5">
+                  <div key={`${entity.type || 'node'}-${entity.label}`} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#101822] px-2.5 py-1.5">
                     <div className="min-w-0">
                       <span className="block truncate text-[12px] text-[#e8edf4]">{entity.label}</span>
                       {(entity.type || entity.group) && (
@@ -1550,7 +1537,7 @@ const FabricKnowledgeGraph: React.FC = () => {
               </div>
             </section>
 
-            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-white/[0.07] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl lg:col-span-4">
+            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-4">
               <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
               <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Selection</p>
               <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Inspector</h3>
@@ -1624,7 +1611,7 @@ const FabricKnowledgeGraph: React.FC = () => {
             </section>
           </div>
 
-          <section className="relative mt-4 overflow-hidden rounded-[28px] border border-white/15 bg-white/[0.06] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-2xl">
+          <section className="relative mt-4 overflow-hidden rounded-[28px] border border-white/15 bg-[#101822] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.2)]">
             <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
             <h3 className="text-[18px] font-semibold tracking-[-0.03em] text-[#e8edf4]">How this graph is built</h3>
             <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-[#cbd5e1]">
@@ -1639,7 +1626,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                 ['05 Validate', 'Search is checked against that index before anything is shown. If the index is not the one just built, the fabric is held back. Counts are checked against the table store. The graph is published when those measurements still hold.'],
                 ['06 Publish', 'What you see here is that published graph: the classes, plus a sample of real records, joined by the links found above. Selecting a node opens the values behind it. Selecting an edge opens the evidence and the confidence.'],
               ].map(([title, copy]) => (
-                <li key={title} className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                <li key={title} className="rounded-2xl border border-white/10 bg-[#101822] p-3">
                   <p className="text-[12px] font-semibold tracking-[-0.01em] text-[#e8edf4]">{title}</p>
                   <p className="mt-1 text-[12px] leading-relaxed text-[#9fb0c5]">{copy}</p>
                 </li>

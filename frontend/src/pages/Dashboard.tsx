@@ -139,7 +139,7 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="relative space-y-5 text-[#cbd5e1]">
-      <section className="relative overflow-hidden rounded-[28px] border border-white/15 bg-white/[0.05] px-6 py-7 shadow-[0_24px_70px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-2xl sm:px-8">
+      <section className="relative overflow-hidden rounded-[28px] border border-white/15 bg-[#101822] px-6 py-7 shadow-[0_24px_70px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] sm:px-8">
         <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[#5ec8f2]/10 blur-3xl" />
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
@@ -181,7 +181,7 @@ const Dashboard: React.FC = () => {
         </div>
       )}
 
-      <section className="grid grid-cols-2 overflow-hidden rounded-[28px] border border-white/12 bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl lg:grid-cols-4">
+      <section className="grid grid-cols-2 overflow-hidden rounded-[28px] border border-white/12 bg-[#101822] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] lg:grid-cols-4">
         {figures.map((figure, index) => (
           <div
             key={figure.label}
@@ -237,7 +237,7 @@ const Dashboard: React.FC = () => {
                 <li key={fabric.id}>
                   <Link
                     to={`/fabrics/${fabric.id}/knowledge-graph`}
-                    className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-colors duration-200 hover:border-white/20 hover:bg-white/[0.06]"
+                    className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-colors duration-200 hover:border-white/20 hover:bg-[#101822]"
                   >
                     <span
                       className="h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-[#5ec8f2]/10"
@@ -265,7 +265,7 @@ const Dashboard: React.FC = () => {
           </ul>
         </section>
 
-        <section className="rounded-[28px] border border-white/15 bg-white/[0.045] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl xl:col-span-4">
+        <section className="rounded-[28px] border border-white/15 bg-[#101822] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] xl:col-span-4">
           <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Activity</p>
           <h2 className="mt-1 text-lg font-semibold tracking-[-0.03em] text-[#e8edf4]">What changed</h2>
           <ul className="mt-4 space-y-3">
@@ -279,7 +279,7 @@ const Dashboard: React.FC = () => {
                 <li key={item.id}>
                   <Link
                     to={`/fabrics/${item.id}/knowledge-graph`}
-                    className="block rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5 transition-colors duration-200 hover:bg-white/[0.06]"
+                    className="block rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5 transition-colors duration-200 hover:bg-[#101822]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[12px] font-medium" style={{ color: tone(item) }}>
@@ -302,7 +302,7 @@ const Dashboard: React.FC = () => {
           <Link
             key={path.to}
             to={path.to}
-            className="group rounded-[24px] border border-white/12 bg-white/[0.04] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl transition-colors duration-200 hover:border-white/25 hover:bg-white/[0.07]"
+            className="group rounded-[24px] border border-white/12 bg-[#101822] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors duration-200 hover:border-white/25 hover:bg-[#101822]"
           >
             <div className="flex items-center justify-between">
               <span className="text-[10px] uppercase tracking-[0.2em] text-[#8b9cb0]">{path.kicker}</span>

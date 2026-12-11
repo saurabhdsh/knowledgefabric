@@ -487,7 +487,7 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
   };
 
   return (
-    <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-white/[0.05] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_textarea]:bg-[#10141d]/70 [&_textarea]:text-[#e8edf4] [&_textarea]:border-[rgba(148,163,184,0.2)] [&_textarea]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
+    <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-[#101822] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_textarea]:bg-[#10141d]/70 [&_textarea]:text-[#e8edf4] [&_textarea]:border-[rgba(148,163,184,0.2)] [&_textarea]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
       {/* PDF Upload Modal */}
       {showPDFUpload && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
@@ -561,7 +561,7 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#e8edf4]">Create</h1>
         </div>
         <nav className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#8b9cb0]" aria-label="Weave journey">
-          <span className="rounded-full border border-white/20 bg-white/[0.08] px-2.5 py-1 text-[#e8edf4]">Create</span>
+          <span className="rounded-full border border-white/20 bg-[#101822] px-2.5 py-1 text-[#e8edf4]">Create</span>
           <Link to="/fabrics" className="rounded-full px-2.5 py-1 hover:text-[#e8edf4]">Catalog</Link>
           <Link to="/ontology" className="rounded-full px-2.5 py-1 hover:text-[#e8edf4]">Ontology</Link>
         </nav>
@@ -583,10 +583,10 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
                     if (kind.showsPharmaWorkspace) setPharmaConnector('pdf');
                   }}
                   style={{ animationDelay: `${index * 110}ms` }}
-                  className={`kf-card-in relative overflow-hidden rounded-[22px] border px-3.5 py-3.5 text-left shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] backdrop-blur-2xl transition duration-300 ${
+                  className={`kf-card-in relative overflow-hidden rounded-[22px] border px-3.5 py-3.5 text-left shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] transition duration-300 ${
                     selected
                       ? 'border-white/45 bg-white/[0.16] text-[#e8edf4]'
-                      : 'border-white/18 bg-white/[0.07] text-[#cbd5e1] hover:border-white/30 hover:bg-white/[0.11]'
+                      : 'border-white/18 bg-[#101822] text-[#cbd5e1] hover:border-white/30 hover:bg-white/[0.11]'
                   }`}
                 >
                   <span className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
@@ -635,10 +635,10 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
                       }
                     }}
                     style={{ animationDelay: `${index * 120}ms` }}
-                    className={`kf-card-in relative overflow-hidden rounded-[22px] border px-3.5 py-3.5 text-left shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] backdrop-blur-2xl transition duration-300 ${
+                    className={`kf-card-in relative overflow-hidden rounded-[22px] border px-3.5 py-3.5 text-left shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] transition duration-300 ${
                       selected
                         ? 'border-white/45 bg-white/[0.16]'
-                        : 'border-white/18 bg-white/[0.07] hover:border-white/30 hover:bg-white/[0.11]'
+                        : 'border-white/18 bg-[#101822] hover:border-white/30 hover:bg-white/[0.11]'
                     }`}
                   >
                     <span className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
@@ -678,10 +678,10 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
                         }
                       }}
                       style={{ animationDelay: `${index * 100}ms` }}
-                      className={`kf-card-in relative overflow-hidden rounded-[22px] border px-3.5 py-3.5 text-left shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] backdrop-blur-2xl transition duration-300 ${
+                      className={`kf-card-in relative overflow-hidden rounded-[22px] border px-3.5 py-3.5 text-left shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] transition duration-300 ${
                         selected
                           ? 'border-white/45 bg-white/[0.16]'
-                          : 'border-white/12 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
+                          : 'border-white/12 bg-[#101822] hover:border-white/25 hover:bg-[#101822]'
                       }`}
                     >
                       <span className="pointer-events-none absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
@@ -698,7 +698,7 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
       )}
 
       {kindPicked && selectedOption && (
-        <section key={selectedOption} className="kf-card-in relative mt-12 overflow-hidden rounded-[22px] border border-white/20 bg-white/[0.08] p-5 shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)] backdrop-blur-2xl">
+        <section key={selectedOption} className="kf-card-in relative mt-12 overflow-hidden rounded-[22px] border border-white/20 bg-[#101822] p-5 shadow-[0_16px_40px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.32)]">
           <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
           <div>
             <h3 className="text-[18px] font-medium tracking-[-0.03em] text-[#e8edf4]">
@@ -967,7 +967,7 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
                           className={`text-left rounded-lg border px-3 py-3 transition ${
                             active
                               ? 'border-[rgba(94,200,242,0.45)] bg-[rgba(94,200,242,0.14)]'
-                              : 'border-[rgba(148,163,184,0.2)] bg-white/[0.02] hover:bg-white/[0.05]'
+                              : 'border-[rgba(148,163,184,0.2)] bg-white/[0.02] hover:bg-[#101822]'
                           }`}
                         >
                           <div className="flex items-center justify-between">
@@ -1002,7 +1002,7 @@ You can now view your fabric in the "Available Fabrics" tab with real statistics
                     <span className="ml-2 text-sm font-medium text-[#cbd5e1]">Creating Embeddings</span>
                   </div>
                   <div className="flex items-center">
-                    <div className="w-8 h-8 bg-white/[0.06] border border-[rgba(148,163,184,0.2)] rounded-full flex items-center justify-center">
+                    <div className="w-8 h-8 bg-[#101822] border border-[rgba(148,163,184,0.2)] rounded-full flex items-center justify-center">
                       <CpuChipIcon className="h-5 w-5 text-[#8b9cb0]" />
                     </div>
                     <span className="ml-2 text-sm font-medium text-[#8b9cb0]">Training Model</span>
