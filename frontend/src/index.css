@@ -144,13 +144,6 @@ h1 {
   }
 }
 
-/* Legacy class kept so older pages / Graph still detect enterprise mode */
-html.weave-perf-lite .weave-app-atmosphere,
-html.weave-perf-lite .weave-topbar,
-html.weave-perf-lite .weave-topbar-scrolled {
-  background: var(--surface-0) !important;
-}
-
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;

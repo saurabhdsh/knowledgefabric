@@ -696,11 +696,6 @@ const FabricKnowledgeGraph: React.FC = () => {
     selectedNodeRef.current = selectedNode;
   }, [selectedNode]);
 
-  // Focus-hop rebuilds the whole force layout on every node click — avoid by default.
-  useEffect(() => {
-    if (focusHops !== 0) setFocusHops(0);
-  }, [focusHops]);
-
   useEffect(() => {
     if (!svgRef.current) return;
     const svg = d3.select(svgRef.current);
@@ -708,56 +703,29 @@ const FabricKnowledgeGraph: React.FC = () => {
 
     const width = 1280;
     const height = 760;
-    const lite = true;
-    const DEMO_NODE_CAP = 60;
-    let layoutNodes = visibleGraph.nodes;
-    let layoutEdges = visibleGraph.edges;
-    if (lite && layoutNodes.length > DEMO_NODE_CAP) {
-      const fabricNodes = layoutNodes.filter((n) => n.type === 'fabric');
-      const rest = layoutNodes
-        .filter((n) => n.type !== 'fabric')
-        .sort((a, b) => Number(b.weight || 0) - Number(a.weight || 0))
-        .slice(0, Math.max(0, DEMO_NODE_CAP - fabricNodes.length));
-      layoutNodes = [...fabricNodes, ...rest];
-      const keep = new Set(layoutNodes.map((n) => n.id));
-      layoutEdges = layoutEdges.filter((e) => {
-        const src = typeof e.source === 'string' ? e.source : e.source?.id;
-        const dst = typeof e.target === 'string' ? e.target : e.target?.id;
-        return Boolean(src && dst && keep.has(src) && keep.has(dst));
-      });
-    }
-
     svg.attr('viewBox', `0 0 ${width} ${height}`);
-    svg.style(
-      'background',
-      lite
-        ? '#0b1020'
-        : 'radial-gradient(circle at 20% 20%, #1f2937 0%, #0b1020 55%, #060913 100%)'
-    );
+    svg.style('background', 'radial-gradient(circle at 20% 20%, #1f2937 0%, #0b1020 55%, #060913 100%)');
 
     const defs = svg.append('defs');
-    // Skip SVG glow filters in lite/demo mode — they are costly under window capture.
-    if (!lite) {
-      const edgeGlow = defs.append('filter').attr('id', 'edge-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
-      edgeGlow.append('feGaussianBlur').attr('stdDeviation', 1.2).attr('result', 'blur');
-      edgeGlow.append('feMerge').selectAll('feMergeNode').data(['blur', 'SourceGraphic']).join('feMergeNode').attr('in', (d) => d);
-      const nodeShadow = defs.append('filter').attr('id', 'node-shadow').attr('x', '-60%').attr('y', '-60%').attr('width', '220%').attr('height', '220%');
-      nodeShadow.append('feDropShadow').attr('dx', 0).attr('dy', 1).attr('stdDeviation', 1.4).attr('flood-color', '#020617').attr('flood-opacity', 0.55);
-      const entityGradient = defs.append('radialGradient').attr('id', 'entity-gradient');
-      entityGradient.append('stop').attr('offset', '0%').attr('stop-color', '#a5f3fc');
-      entityGradient.append('stop').attr('offset', '65%').attr('stop-color', '#22d3ee');
-      entityGradient.append('stop').attr('offset', '100%').attr('stop-color', '#0891b2');
-      const fabricGradient = defs.append('radialGradient').attr('id', 'fabric-gradient');
-      fabricGradient.append('stop').attr('offset', '0%').attr('stop-color', '#fde68a');
-      fabricGradient.append('stop').attr('offset', '65%').attr('stop-color', '#f59e0b');
-      fabricGradient.append('stop').attr('offset', '100%').attr('stop-color', '#b45309');
-      const collectionGradient = defs.append('radialGradient').attr('id', 'collection-gradient');
-      collectionGradient.append('stop').attr('offset', '0%').attr('stop-color', '#6ee7b7');
-      collectionGradient.append('stop').attr('offset', '100%').attr('stop-color', '#059669');
-      const classGradient = defs.append('radialGradient').attr('id', 'class-gradient');
-      classGradient.append('stop').attr('offset', '0%').attr('stop-color', '#c4b5fd');
-      classGradient.append('stop').attr('offset', '100%').attr('stop-color', '#7c3aed');
-    }
+    const edgeGlow = defs.append('filter').attr('id', 'edge-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
+    edgeGlow.append('feGaussianBlur').attr('stdDeviation', 1.2).attr('result', 'blur');
+    edgeGlow.append('feMerge').selectAll('feMergeNode').data(['blur', 'SourceGraphic']).join('feMergeNode').attr('in', (d) => d);
+    const nodeShadow = defs.append('filter').attr('id', 'node-shadow').attr('x', '-60%').attr('y', '-60%').attr('width', '220%').attr('height', '220%');
+    nodeShadow.append('feDropShadow').attr('dx', 0).attr('dy', 1).attr('stdDeviation', 1.4).attr('flood-color', '#020617').attr('flood-opacity', 0.55);
+    const entityGradient = defs.append('radialGradient').attr('id', 'entity-gradient');
+    entityGradient.append('stop').attr('offset', '0%').attr('stop-color', '#a5f3fc');
+    entityGradient.append('stop').attr('offset', '65%').attr('stop-color', '#22d3ee');
+    entityGradient.append('stop').attr('offset', '100%').attr('stop-color', '#0891b2');
+    const fabricGradient = defs.append('radialGradient').attr('id', 'fabric-gradient');
+    fabricGradient.append('stop').attr('offset', '0%').attr('stop-color', '#fde68a');
+    fabricGradient.append('stop').attr('offset', '65%').attr('stop-color', '#f59e0b');
+    fabricGradient.append('stop').attr('offset', '100%').attr('stop-color', '#b45309');
+    const collectionGradient = defs.append('radialGradient').attr('id', 'collection-gradient');
+    collectionGradient.append('stop').attr('offset', '0%').attr('stop-color', '#6ee7b7');
+    collectionGradient.append('stop').attr('offset', '100%').attr('stop-color', '#059669');
+    const classGradient = defs.append('radialGradient').attr('id', 'class-gradient');
+    classGradient.append('stop').attr('offset', '0%').attr('stop-color', '#c4b5fd');
+    classGradient.append('stop').attr('offset', '100%').attr('stop-color', '#7c3aed');
 
     const root = svg.append('g');
     rootGroupRef.current = root;
@@ -781,31 +749,31 @@ const FabricKnowledgeGraph: React.FC = () => {
     svg.call(zoomBehavior);
 
     const simulation = d3
-      .forceSimulation<GraphNode>(layoutNodes)
+      .forceSimulation<GraphNode>(visibleGraph.nodes)
       .force(
         'link',
         d3
-          .forceLink<GraphNode, GraphEdge>(layoutEdges)
+          .forceLink<GraphNode, GraphEdge>(visibleGraph.edges)
           .id((d) => d.id)
           .distance((d) => (d.relation === 'mentions' ? 105 : 70))
       )
-      .force('charge', d3.forceManyBody().strength(lite ? -120 : -270))
+      .force('charge', d3.forceManyBody().strength(-270))
       .force('center', d3.forceCenter(width / 2, height / 2))
       .force('collision', d3.forceCollide<GraphNode>().radius((d) => {
         if (d.type === 'fabric') return 30;
         if (d.type === 'collection' || d.type === 'class') return 18;
         return 12 + Math.min(d.weight, 8);
       }))
-      .alphaDecay(lite ? 0.22 : 0.06)
-      .velocityDecay(lite ? 0.55 : 0.35)
-      .alphaMin(lite ? 0.08 : 0.02);
+      .alphaDecay(0.06)
+      .velocityDecay(0.35)
+      .alphaMin(0.02);
 
     const link = root
       .append('g')
-      .attr('stroke-opacity', lite ? 0.65 : 0.75)
-      .attr('filter', lite ? null : 'url(#edge-glow)')
+      .attr('stroke-opacity', 0.75)
+      .attr('filter', 'url(#edge-glow)')
       .selectAll('line')
-      .data(layoutEdges)
+      .data(visibleGraph.edges)
       .join('line')
       .attr('stroke', (d) => {
         if (d.relation === 'mentions') return '#22d3ee';
@@ -814,7 +782,6 @@ const FabricKnowledgeGraph: React.FC = () => {
         return '#fbbf24';
       })
       .attr('stroke-width', (d) => {
-        if (lite) return 1.4;
         if (d.relation === 'mentions') return Math.max(1.1, Math.min(3.2, d.weight * 0.25));
         if (d.relation === 'related_to') return Math.max(1.2, Math.min(3.6, d.weight * 0.3));
         return 2.4;
@@ -827,62 +794,36 @@ const FabricKnowledgeGraph: React.FC = () => {
         setSelectedNode(null);
       });
 
-    // Direction dots are extra paint every tick — skip in Teams/demo mode.
-    const linkDirection = lite
-      ? null
-      : root
-          .append('g')
-          .selectAll('circle')
-          .data(layoutEdges)
-          .join('circle')
-          .attr('r', 2.3)
-          .attr('fill', '#e2e8f0')
-          .attr('opacity', 0.75);
+    const linkDirection = root
+      .append('g')
+      .selectAll('circle')
+      .data(visibleGraph.edges)
+      .join('circle')
+      .attr('r', 2.3)
+      .attr('fill', '#e2e8f0')
+      .attr('opacity', 0.75);
 
     const dragBehavior = d3
       .drag<SVGCircleElement, GraphNode>()
       .on('start', (event, d) => {
-        // In lite mode keep layout frozen — restarting the sim causes Teams flicker.
-        if (!lite && !event.active) simulation.alphaTarget(0.2).restart();
+        if (!event.active) simulation.alphaTarget(0.2).restart();
         d.fx = d.x;
         d.fy = d.y;
       })
       .on('drag', (event, d) => {
         d.fx = event.x;
         d.fy = event.y;
-        if (lite) {
-          d.x = event.x;
-          d.y = event.y;
-          node.attr('cx', (n) => n.x || 0).attr('cy', (n) => n.y || 0);
-          labels.attr('x', (n) => (n.x || 0) + 8).attr('y', (n) => (n.y || 0) + 4);
-          link
-            .attr('x1', (e) => (e.source as GraphNode).x || 0)
-            .attr('y1', (e) => (e.source as GraphNode).y || 0)
-            .attr('x2', (e) => (e.target as GraphNode).x || 0)
-            .attr('y2', (e) => (e.target as GraphNode).y || 0);
-        }
       })
       .on('end', (event, d) => {
-        if (!lite && !event.active) simulation.alphaTarget(0);
-        // Keep pinned in lite so the graph stays still after drag.
-        if (!lite) {
-          d.fx = null;
-          d.fy = null;
-        }
+        if (!event.active) simulation.alphaTarget(0);
+        d.fx = null;
+        d.fy = null;
       });
-
-    const solidFill = (d: GraphNode) => {
-      if (searchTerm.trim() && d.label.toLowerCase().includes(searchTerm.toLowerCase())) return '#f43f5e';
-      if (d.type === 'fabric') return '#f59e0b';
-      if (d.type === 'collection') return '#059669';
-      if (d.type === 'class') return '#7c3aed';
-      return '#22d3ee';
-    };
 
     const node = root
       .append('g')
       .selectAll<SVGCircleElement, GraphNode>('circle')
-      .data(layoutNodes)
+      .data(visibleGraph.nodes)
       .join('circle')
       .attr('r', (d) => {
         if (d.type === 'fabric') return 18;
@@ -890,7 +831,6 @@ const FabricKnowledgeGraph: React.FC = () => {
         return Math.max(6, Math.min(12, 5 + Math.min(d.weight, 8) * 0.35));
       })
       .attr('fill', (d) => {
-        if (lite) return solidFill(d);
         if (searchTerm.trim() && d.label.toLowerCase().includes(searchTerm.toLowerCase())) return '#f43f5e';
         if (d.type === 'fabric') return 'url(#fabric-gradient)';
         if (d.type === 'collection') return 'url(#collection-gradient)';
@@ -899,34 +839,29 @@ const FabricKnowledgeGraph: React.FC = () => {
       })
       .attr('stroke', '#e2e8f0')
       .attr('stroke-width', 1.2)
-      .attr('filter', lite ? null : 'url(#node-shadow)')
+      .attr('filter', 'url(#node-shadow)')
       .on('click', (_, d) => {
         setSelectedNode(d);
         setSelectedEdge(null);
-        // Static selection stroke — no pulsing ring under capture.
-        node.attr('stroke-width', (n) => (n.id === d.id ? 2.6 : 1.2));
-        node.attr('stroke', (n) => (n.id === d.id ? '#67e8f9' : '#e2e8f0'));
       })
       .call(dragBehavior);
 
-    const pulseNode = lite
-      ? null
-      : root
-          .append('g')
-          .attr('pointer-events', 'none')
-          .append('circle')
-          .attr('fill', 'none')
-          .attr('stroke', '#67e8f9')
-          .attr('stroke-width', 1.6)
-          .attr('opacity', 0.9)
-          .attr('display', 'none');
+    const pulseNode = root
+      .append('g')
+      .attr('pointer-events', 'none')
+      .append('circle')
+      .attr('fill', 'none')
+      .attr('stroke', '#67e8f9')
+      .attr('stroke-width', 1.6)
+      .attr('opacity', 0.9)
+      .attr('display', 'none');
 
     node.append('title').text((d) => `${d.label} (${d.type})`);
 
     const labels = root
       .append('g')
       .selectAll('text')
-      .data(layoutNodes)
+      .data(visibleGraph.nodes)
       .join('text')
       .text((d) => d.label)
       .attr('font-size', (d) => (d.type === 'fabric' || d.type === 'collection' || d.type === 'class' ? 12 : 10))
@@ -934,61 +869,50 @@ const FabricKnowledgeGraph: React.FC = () => {
       .attr('fill', '#f8fafc')
       .attr('pointer-events', 'none');
 
-    let tickCount = 0;
     simulation.on('tick', () => {
-      tickCount += 1;
-      // Under Teams capture, skip alternate ticks to cut paint rate.
-      if (lite && tickCount % 2 === 1 && simulation.alpha() > 0.12) return;
-
       link
         .attr('x1', (d) => (d.source as GraphNode).x || 0)
         .attr('y1', (d) => (d.source as GraphNode).y || 0)
         .attr('x2', (d) => (d.target as GraphNode).x || 0)
         .attr('y2', (d) => (d.target as GraphNode).y || 0);
-      if (linkDirection) {
-        linkDirection
-          .attr('cx', (d) => {
-            const sx = (d.source as GraphNode).x || 0;
-            const tx = (d.target as GraphNode).x || 0;
-            return sx + (tx - sx) * 0.7;
-          })
-          .attr('cy', (d) => {
-            const sy = (d.source as GraphNode).y || 0;
-            const ty = (d.target as GraphNode).y || 0;
-            return sy + (ty - sy) * 0.7;
-          });
-      }
+      linkDirection
+        .attr('cx', (d) => {
+          const sx = (d.source as GraphNode).x || 0;
+          const tx = (d.target as GraphNode).x || 0;
+          return sx + (tx - sx) * 0.7;
+        })
+        .attr('cy', (d) => {
+          const sy = (d.source as GraphNode).y || 0;
+          const ty = (d.target as GraphNode).y || 0;
+          return sy + (ty - sy) * 0.7;
+        });
       node.attr('cx', (d) => d.x || 0).attr('cy', (d) => d.y || 0);
-      if (pulseNode) {
-        const selectedId = selectedNodeRef.current?.id;
-        const selected = selectedId ? layoutNodes.find((n) => n.id === selectedId) : undefined;
-        if (selected) {
-          pulseNode
-            .attr('display', null)
-            .attr('cx', selected.x || 0)
-            .attr('cy', selected.y || 0)
-            .attr('r', 16);
-        } else {
-          pulseNode.attr('display', 'none');
-        }
+      const selectedId = selectedNodeRef.current?.id;
+      const selected = selectedId ? visibleGraph.nodes.find((n) => n.id === selectedId) : undefined;
+      if (selected) {
+        pulseNode
+          .attr('display', null)
+          .attr('cx', selected.x || 0)
+          .attr('cy', selected.y || 0)
+          .attr('r', 16);
+      } else {
+        pulseNode.attr('display', 'none');
       }
       labels.attr('x', (d) => (d.x || 0) + 8).attr('y', (d) => (d.y || 0) + 4);
     });
 
     simulation.on('end', () => {
-      // Freeze positions so the canvas stops moving under screen share.
-      layoutNodes.forEach((n) => {
-        n.fx = n.x;
-        n.fy = n.y;
-      });
       simulation.stop();
     });
 
     return () => {
-      if (pulseNode) pulseNode.interrupt();
+      pulseNode.interrupt();
       simulation.stop();
     };
   }, [visibleGraph, searchTerm]);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-white/[0.05] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-[#101822] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">

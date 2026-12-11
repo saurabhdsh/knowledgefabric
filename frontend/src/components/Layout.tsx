@@ -59,13 +59,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const navigate = useNavigate();
   const { can } = useAuth();
 
-  // Enterprise solid / performance mode is the permanent default (no Smooth demo toggle).
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add('weave-perf-lite');
-    root.classList.remove('weave-perf-full');
-  }, []);
-
   const visibleNavigation = useMemo(
     () => navigation.filter((item) => can(item.feature)),
     [can],

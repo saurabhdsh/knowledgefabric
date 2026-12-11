@@ -19,10 +19,10 @@ Weave UI is an enterprise dark-mode operator console — not a marketing site. T
 - High information density without clutter
 - Uppercase micro-labels for section hierarchy
 - Rounded corners (xl/2xl) and subtle borders
-- Motion: loading spinners only; no ambient loops (enterprise / Teams capture safe)
-- Knowledge Graph: settle once, freeze layout, capped interactive sample
+- Motion: loading spinners only; no ambient UI loops
+- Knowledge Graph: full native D3 force depiction (gradients, glow, focus hops)
 
-**Banned in new UI:** `backdrop-blur`, `backdrop-filter`, multi-layer cyan glow filters, looping CSS motion, continuous D3 force ticks after settle.
+**Banned in new UI:** `backdrop-blur`, `backdrop-filter` on console chrome/cards.
 
 Product tone: Command center for knowledge operations — fabrics, ontology, graphs, retrieval, governance.
 
