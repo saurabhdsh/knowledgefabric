@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import ResultPage from './ResultPage';
 
 export type RelationBond = {
   id?: string;
@@ -31,22 +32,18 @@ function initials(name: string): string {
   return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
 }
 
-function BondArc({
+function BondCard({
   bond,
-  index,
   selected,
+  dimmed,
   onClick,
 }: {
   bond: RelationBond;
-  index: number;
   selected?: boolean;
+  dimmed: boolean;
   onClick?: () => void;
 }) {
-  const safe = String(bond.id ?? index).replace(/[^a-zA-Z0-9_-]/g, '');
-  const pathId = `bond-path-${safe}`;
-  const gradId = `bond-grad-${safe}`;
-  const className = `or-bond ${bond.dimmed ? 'is-dimmed' : ''} ${selected ? 'is-selected' : ''} ${onClick ? 'or-bond--interactive' : ''}`;
-  const style = { animationDelay: `${Math.min(index, 12) * 45}ms` };
+  const className = `or-bond ${dimmed ? 'is-dimmed' : ''} ${selected ? 'is-selected' : ''} ${onClick ? 'or-bond--interactive' : ''}`;
 
   const body = (
     <>
@@ -58,28 +55,6 @@ function BondArc({
       </div>
 
       <div className="or-bond__bridge">
-        <svg className="or-bond__svg" viewBox="0 0 220 56" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="rgba(94,200,242,0.15)" />
-              <stop offset="50%" stopColor="rgba(94,200,242,0.95)" />
-              <stop offset="100%" stopColor="rgba(62,207,155,0.9)" />
-            </linearGradient>
-          </defs>
-          <path
-            id={pathId}
-            d="M 8 40 C 70 8, 150 8, 212 40"
-            fill="none"
-            stroke={`url(#${gradId})`}
-            strokeWidth="1.6"
-            className="or-bond__arc"
-          />
-          <circle r="2.4" fill="#5ec8f2" className="or-bond__pulse">
-            <animateMotion dur={`${2.8 + (index % 5) * 0.35}s`} repeatCount="indefinite" rotate="auto">
-              <mpath href={`#${pathId}`} />
-            </animateMotion>
-          </circle>
-        </svg>
         <div className="or-bond__label" title={bond.label}>
           <span className="or-bond__label-text">{bond.label}</span>
           {bond.meta ? <span className="or-bond__meta">{bond.meta}</span> : null}
@@ -97,33 +72,31 @@ function BondArc({
 
   if (onClick) {
     return (
-      <button type="button" className={className} style={style} onClick={onClick}>
+      <button type="button" className={className} aria-pressed={selected} onClick={onClick}>
         {body}
       </button>
     );
   }
 
   return (
-    <article className={className} style={style}>
+    <article className={className}>
       {body}
     </article>
   );
 }
 
-/**
- * Constellation-style relationship gallery — replaces flat source → label → target rows
- * with orbital bond arcs (Canonical matrix + Graph edge types).
- */
+const bondText = (bond: RelationBond) => `${bond.source} ${bond.label} ${bond.target} ${bond.meta ?? ''}`;
+
 const RelationBondGallery: React.FC<RelationBondGalleryProps> = ({
   title = 'Relationship constellation',
-  subtitle = 'Each bond is a typed arc between entities — not a spreadsheet row',
+  subtitle = 'Source, relationship and target',
   bonds,
   focusEntity = null,
   emptyLabel = 'No relationships in this result.',
   selectedId = null,
   onBondClick,
 }) => {
-  const [filter, setFilter] = useState<string | 'all'>('all');
+  const [filter, setFilter] = useState<string | null>(null);
 
   const sources = useMemo(() => {
     const byKey = new Map<string, string>();
@@ -137,27 +110,14 @@ const RelationBondGallery: React.FC<RelationBondGalleryProps> = ({
   }, [bonds]);
 
   useEffect(() => {
-    if (filter === 'all') return;
-    const stillThere = sources.some((s) => norm(s) === norm(filter));
-    if (!stillThere) setFilter('all');
+    if (filter && !sources.includes(filter)) setFilter(null);
   }, [sources, filter]);
 
-  const visible = useMemo(() => {
-    const focusKey = focusEntity ? norm(focusEntity) : '';
-    const filterKey = filter === 'all' ? '' : norm(filter);
-
-    return bonds
-      .filter((b) => {
-        if (!filterKey) return true;
-        return norm(b.source) === filterKey;
-      })
-      .map((b) => {
-        const dimmedByFocus = Boolean(
-          focusKey && norm(b.source) !== focusKey && norm(b.target) !== focusKey,
-        );
-        return { ...b, dimmed: dimmedByFocus };
-      });
-  }, [bonds, focusEntity, filter]);
+  const focusKey = focusEntity ? norm(focusEntity) : '';
+  const filterKey = filter ? norm(filter) : '';
+  const visible = useMemo(() => filterKey
+    ? bonds.filter(b => norm(b.source) === filterKey)
+    : bonds, [bonds, filterKey]);
 
   if (bonds.length === 0) {
     return <p className="text-sm text-[#8b9cb0]">{emptyLabel}</p>;
@@ -171,61 +131,55 @@ const RelationBondGallery: React.FC<RelationBondGalleryProps> = ({
           <p className="text-[12px] text-[#8b9cb0] mt-1 max-w-xl">{subtitle}</p>
         </div>
         <p className="text-[11px] uppercase tracking-[0.16em] text-[#5ec8f2]/80">
-          {filter === 'all'
+          {!filter
             ? `${bonds.length} bond${bonds.length === 1 ? '' : 's'}`
             : `${visible.length} of ${bonds.length} bonds`}
         </p>
       </div>
 
       {sources.length > 1 && (
-        <div className="or-bond-filters mb-4" role="toolbar" aria-label="Filter by source entity">
-          <button
-            type="button"
-            className={`or-bond-chip ${filter === 'all' ? 'is-active' : ''}`}
-            aria-pressed={filter === 'all'}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setFilter('all');
-            }}
-          >
-            All sources
-          </button>
-          {sources.map((src) => {
-            const active = filter !== 'all' && norm(filter) === norm(src);
-            return (
-              <button
-                key={src}
-                type="button"
-                className={`or-bond-chip ${active ? 'is-active' : ''}`}
-                aria-pressed={active}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setFilter(src);
-                }}
-              >
-                From {src}
-              </button>
-            );
-          })}
+        <div className="mb-4" role="group" aria-label="Filter by source entity">
+          <ResultPage items={sources} label="sources" size={12} searchText={norm}>
+            {page => (
+              <div className="or-bond-filters">
+                <button type="button" className={`or-bond-chip ${!filter ? 'is-active' : ''}`}
+                  aria-pressed={!filter} onClick={() => setFilter(null)}>All sources</button>
+                {page.map(src => (
+                  <button key={src} type="button"
+                    className={`or-bond-chip ${filter === src ? 'is-active' : ''}`}
+                    aria-pressed={filter === src} onClick={() => setFilter(src)}>
+                    From {src}
+                  </button>
+                ))}
+              </div>
+            )}
+          </ResultPage>
+          {filter && sources.length > 12 && (
+            <button type="button" onClick={() => setFilter(null)} className="mt-2 text-xs text-cyan-200">
+              Clear source: {filter} ×
+            </button>
+          )}
         </div>
       )}
 
       {visible.length === 0 ? (
         <p className="text-sm text-[#8b9cb0]">No bonds from this source.</p>
       ) : (
-        <div className="or-bond-grid">
-          {visible.map((bond, i) => (
-            <BondArc
-              key={bond.id ?? `${bond.source}-${bond.label}-${bond.target}-${i}`}
-              bond={bond}
-              index={i}
-              selected={Boolean(selectedId && bond.id === selectedId)}
-              onClick={onBondClick ? () => onBondClick(bond) : undefined}
-            />
-          ))}
-        </div>
+        <ResultPage key={filterKey} items={visible} label="relationships" size={16} searchText={bondText}>
+          {page => (
+            <div className="or-bond-grid">
+              {page.map((bond, i) => (
+                <BondCard
+                  key={bond.id ?? `${bond.source}-${bond.label}-${bond.target}-${i}`}
+                  bond={bond}
+                  dimmed={Boolean(bond.dimmed || (focusKey && norm(bond.source) !== focusKey && norm(bond.target) !== focusKey))}
+                  selected={Boolean(selectedId && bond.id === selectedId)}
+                  onClick={onBondClick ? () => onBondClick(bond) : undefined}
+                />
+              ))}
+            </div>
+          )}
+        </ResultPage>
       )}
     </div>
   );

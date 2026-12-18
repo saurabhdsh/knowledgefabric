@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeftIcon,
@@ -21,6 +21,7 @@ import {
 import { ontologyApi, OntologyVersion, OntologyClass, OntologyRelationship, OntologyAttribute, DiscoveryRun } from '../../utils/ontologyApi';
 import { platformApi } from '../../utils/platformApi';
 import RelationBondGallery from '../../components/RelationBondGallery';
+import ResultPage from '../../components/ResultPage';
 
 type Tab = 'entities' | 'relationships' | 'attributes' | 'rules' | 'canonical' | 'graph';
 
@@ -251,24 +252,27 @@ function StatusChip({ status }: { status?: string }) {
 
 function ConfidenceMeter({ value, tone = 'cyan' }: { value: number; tone?: 'cyan' | 'mint' | 'lilac' }) {
   const pct = Math.max(0, Math.min(100, Math.round((Number.isFinite(value) ? value : 0) * (value <= 1 ? 100 : 1))));
-  const fill =
-    tone === 'mint'
-      ? 'from-[#3ecf9b] to-[#7ad4c0]'
-      : tone === 'lilac'
-        ? 'from-[#9b8bd4] to-[#5ec8f2]'
-        : 'from-[#5ec8f2] to-[#3ecf9b]';
+  // Solid fills paint cheaper than gradients during Teams screen capture.
+  const fill = tone === 'mint' ? 'bg-[#3ecf9b]' : tone === 'lilac' ? 'bg-[#9b8bd4]' : 'bg-[#5ec8f2]';
   return (
     <div className="flex items-center gap-2 min-w-[5.5rem]">
       <div className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden">
-        <div
-          className={`h-full rounded-full bg-gradient-to-r ${fill}`}
-          style={{ width: `${pct}%` }}
-        />
+        <div className={`h-full rounded-full ${fill}`} style={{ width: `${pct}%` }} />
       </div>
       <span className="or-mono text-[10px] text-[#8b9cb0] tabular-nums w-8 text-right">{pct}%</span>
     </div>
   );
 }
+
+const entitySearchText = (c: OntologyClass) => `${c.normalized_name} ${c.definition ?? ''}`;
+const attributeSearchText = (a: OntologyAttribute & { entityLabel?: string }) =>
+  `${a.entityLabel ?? ''} ${a.attribute_name} ${a.data_type_guess ?? ''}`;
+const ruleSearchText = (c: { constraint_type?: string; expression?: string }) =>
+  `${c.constraint_type ?? ''} ${c.expression ?? ''}`;
+const catalogEntitySearch = (e: Record<string, unknown>) =>
+  `${e.name ?? ''} ${e.normalized_name ?? ''} ${e.definition ?? ''}`;
+const catalogAttributeSearch = (a: Record<string, unknown>) =>
+  `${a.entity ?? ''} ${a.class ?? ''} ${a.name ?? ''} ${a.attribute_name ?? ''} ${a.data_type ?? ''} ${a.type ?? ''}`;
 
 const GRAPH_NODE_DESCRIPTIONS: Record<string, string> = {
   clinicaldocument: 'Top-level clinical record container that anchors the full document graph.',
@@ -294,7 +298,6 @@ const OntologyWorkspace: React.FC = () => {
   const location = useLocation();
   const [projectName, setProjectName] = useState<string>('');
   const [projectDescription, setProjectDescription] = useState<string>('');
-  const [projectArtifactIds, setProjectArtifactIds] = useState<string[]>([]);
   const [fabricLinkOrigins, setFabricLinkOrigins] = useState<string[]>([]);
   const [linkedFabricId, setLinkedFabricId] = useState<string | null>(null);
   const [artifacts, setArtifacts] = useState<Array<{ name: string; path: string }>>([]);
@@ -303,10 +306,37 @@ const OntologyWorkspace: React.FC = () => {
   const [run, setRun] = useState<DiscoveryRun | null>(null);
   const [versions, setVersions] = useState<Array<{ id: string; version_label: string; is_draft: boolean }>>([]);
   const [runsHistory, setRunsHistory] = useState<DiscoveryRun[]>([]);
-  const [version, setVersion] = useState<OntologyVersion | null>(null);
+  const [loadedVersion, setLoadedVersion] = useState<OntologyVersion | null>(null);
   const [versionId, setVersionId] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const version = loadedVersion?.id === versionId ? loadedVersion : null;
   const [activeTab, setActiveTab] = useState<Tab>('entities');
   const [selectedElement, setSelectedElement] = useState<OntologyClass | OntologyRelationship | OntologyAttribute | null>(null);
+  const classNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    (version?.classes ?? []).forEach((c) => map.set(c.id, c.normalized_name));
+    return map;
+  }, [version?.classes]);
+  const relationshipBonds = useMemo(
+    () =>
+      (version?.relationships ?? []).map((r) => ({
+        id: r.id,
+        source: classNameById.get(r.source_class_id) || r.source_class_id,
+        label: r.relationship_name,
+        target: classNameById.get(r.target_class_id) || r.target_class_id,
+        meta: r.status ? String(r.status) : undefined,
+      })),
+    [version?.relationships, classNameById],
+  );
+  const attributesWithLabels = useMemo(
+    () =>
+      (version?.attributes ?? []).map((a) => ({
+        ...a,
+        entityLabel: classNameById.get(a.class_id) || a.class_id,
+      })),
+    [version?.attributes, classNameById],
+  );
+  const reviewTabsMounted = Boolean(version);
   const [polling, setPolling] = useState(false);
   const [trackedJobId, setTrackedJobId] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState(0);
@@ -334,7 +364,7 @@ const OntologyWorkspace: React.FC = () => {
       .find((id) => typeof id === 'string' && id.trim().length > 0);
     if (fromMeta) return String(fromMeta).trim();
     const desc = description || '';
-    const m = desc.match(/\(id:\s*([A-Za-z0-9_\-]+)\s*,/i);
+    const m = desc.match(/\(id:\s*([A-Za-z0-9_-]+)\s*,/i);
     return m?.[1] || null;
   };
 
@@ -343,10 +373,6 @@ const OntologyWorkspace: React.FC = () => {
     ontologyApi.getProject(projectId).then(p => {
       setProjectName(p.name);
       setProjectDescription(p.description || '');
-      const linkedArtifacts = Array.isArray(p.source_artifacts)
-        ? p.source_artifacts.map((a) => a.file_name || a.file_path || a.id).filter(Boolean)
-        : [];
-      setProjectArtifactIds(linkedArtifacts);
       const origins = Array.isArray(p.source_artifacts)
         ? p.source_artifacts
             .map((a) => {
@@ -391,14 +417,6 @@ const OntologyWorkspace: React.FC = () => {
     ontologyApi.listRuns(projectId).then(setRunsHistory).catch(() => setRunsHistory([]));
   }, [projectId]);
 
-  const loadVersion = useCallback((vid: string) => {
-    if (!projectId) return;
-    ontologyApi.getVersion(projectId, vid).then(v => {
-      setVersion(v);
-      setVersionId(vid);
-    }).catch(() => setVersion(null));
-  }, [projectId]);
-
   useEffect(() => {
     loadProject();
     loadArtifacts();
@@ -420,6 +438,7 @@ const OntologyWorkspace: React.FC = () => {
   }, [location.search]);
 
   useEffect(() => {
+    if (trackedJobId || runId || jobPhase !== 'idle') return;
     const active = runsHistory.find((r) => r.status === 'queued' || r.status === 'running');
     if (!active) return;
     setRunId((current) => current || active.id);
@@ -432,7 +451,7 @@ const OntologyWorkspace: React.FC = () => {
       setPolling(true);
       setProgressStage(discoveryStageLabel(active.current_stage));
     }
-  }, [runsHistory]);
+  }, [runsHistory, trackedJobId, runId, jobPhase]);
 
   const clearJobQuery = useCallback(() => {
     const params = new URLSearchParams(location.search);
@@ -448,10 +467,13 @@ const OntologyWorkspace: React.FC = () => {
   useEffect(() => {
     if (!projectId || (!runId && !trackedJobId)) return undefined;
     let stopped = false;
+    let timer: number | undefined;
     let missCount = 0;
     if (!pollStartedAt.current) pollStartedAt.current = Date.now();
     const finishPolling = (phase: 'done' | 'error' | 'idle' = 'idle') => {
+      stopped = true;
       setPolling(false);
+      setRunId(null);
       setTrackedJobId(null);
       setJobPhase(phase);
       pollStartedAt.current = 0;
@@ -462,11 +484,11 @@ const OntologyWorkspace: React.FC = () => {
       try {
         if (trackedJobId) {
           const job = await platformApi.getJob(trackedJobId);
+          if (stopped) return;
           missCount = 0;
           const result = (job.result || {}) as { run_id?: string; version_id?: string };
           const pct = clampPercent(job.progress_percent);
           const status = String(job.status || '').toLowerCase();
-          if (result.run_id) setRunId((current) => current || result.run_id || null);
           if (status === 'failed') {
             const errMsg =
               (job.error_payload as { message?: string } | null | undefined)?.message || 'Discovery failed';
@@ -505,7 +527,6 @@ const OntologyWorkspace: React.FC = () => {
             loadRunsHistory();
             if (result.version_id) {
               setVersionId(result.version_id);
-              loadVersion(result.version_id);
             }
             setPlatformAction(
               result.version_id
@@ -515,9 +536,10 @@ const OntologyWorkspace: React.FC = () => {
             return;
           }
         }
-        if (runId) {
+        if (runId && !trackedJobId) {
           const currentRun = await ontologyApi.getRun(projectId, runId);
           if (stopped) return;
+          missCount = 0;
           setRun(currentRun);
           const runPct = clampPercent(currentRun.progress_percent);
           setProgressPercent((current) => Math.max(current, runPct));
@@ -530,7 +552,6 @@ const OntologyWorkspace: React.FC = () => {
             finishPolling('done');
             if (currentRun.result_version_id) {
               setVersionId(currentRun.result_version_id);
-              loadVersion(currentRun.result_version_id);
             }
             loadVersions();
             loadRunsHistory();
@@ -542,25 +563,36 @@ const OntologyWorkspace: React.FC = () => {
           }
         }
       } catch {
+        if (stopped) return;
         missCount += 1;
-        // Unlock Run Discovery if the tracked job cannot be loaded (stale URL / deleted job).
-        if (trackedJobId && missCount >= 3) {
+        if (missCount >= 3) {
           finishPolling('error');
           setProgressStage('');
           setPlatformAction('Could not track discovery progress. Click Run Discovery to start again.');
         }
+      } finally {
+        // Schedule only after the last request settles. Terminal runs must
+        // not keep fetching the version and repainting results while reviewing.
+        if (!stopped) timer = window.setTimeout(tick, 1500);
       }
     };
     tick();
-    const timer = window.setInterval(tick, 1500);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [projectId, runId, trackedJobId, loadVersions, loadVersion, loadRunsHistory, clearJobQuery]);
+  }, [projectId, runId, trackedJobId, loadVersions, loadRunsHistory, clearJobQuery]);
+
   useEffect(() => {
-    if (versionId && projectId) loadVersion(versionId);
-  }, [versionId, projectId, loadVersion]);
+    if (!versionId || !projectId) return;
+    let current = true;
+    ontologyApi.getVersion(projectId, versionId).then(next => {
+      if (current) setLoadedVersion(next);
+    }).catch(() => {
+      if (current) setLoadedVersion(null);
+    });
+    return () => { current = false; };
+  }, [versionId, projectId, revision]);
 
   useEffect(() => {
     if (activeTab === 'canonical' && versionId) {
@@ -616,12 +648,12 @@ const OntologyWorkspace: React.FC = () => {
 
   const handleApprove = (elementType: string, elementIds: string[]) => {
     if (!versionId) return;
-    ontologyApi.reviewApprove(versionId, elementType, elementIds).then(() => version && loadVersion(versionId));
+    ontologyApi.reviewApprove(versionId, elementType, elementIds).then(() => setRevision(value => value + 1));
   };
 
   const handleReject = (elementType: string, elementIds: string[]) => {
     if (!versionId) return;
-    ontologyApi.reviewReject(versionId, elementType, elementIds).then(() => version && loadVersion(versionId));
+    ontologyApi.reviewReject(versionId, elementType, elementIds).then(() => setRevision(value => value + 1));
   };
 
   const handleApproveVersionAndBuildGraph = async () => {
@@ -633,7 +665,7 @@ const OntologyWorkspace: React.FC = () => {
         approved_by: 'analyst',
         trigger_graph_build: true,
       });
-      await loadVersion(versionId);
+      setRevision(value => value + 1);
       const jobNote = result.graph_build_job_id ? ` Graph build job: ${result.graph_build_job_id}` : '';
       setPlatformAction(
         `Version approved.${jobNote}${result.fabric_id ? ` Linked fabric: ${result.fabric_id}` : ''}`,
@@ -828,44 +860,7 @@ const OntologyWorkspace: React.FC = () => {
       setTrackedJobId(job_id);
       setPolling(true);
       setPlatformAction('Schema discovery is running from the measured table profile.');
-      // Immediate status read so the button leaves "Starting…" on the first paint.
-      try {
-        const job = await platformApi.getJob(job_id);
-        const pct = clampPercent(job.progress_percent);
-        const status = String(job.status || '').toLowerCase();
-        if (status === 'failed') {
-          throw new Error(
-            (job.error_payload as { message?: string } | null | undefined)?.message || 'Discovery failed',
-          );
-        }
-        if (status === 'ready' || status === 'completed') {
-          setProgressPercent(100);
-          setProgressStage('Completed');
-          setJobPhase('done');
-          setPolling(false);
-          setTrackedJobId(null);
-          const result = (job.result || {}) as { version_id?: string };
-          if (result.version_id) {
-            setVersionId(result.version_id);
-            loadVersion(result.version_id);
-          }
-          loadVersions();
-          loadRunsHistory();
-          setPlatformAction(
-            result.version_id
-              ? 'Schema discovery complete.'
-              : 'Discovery finished. Open a completed run below, or run discovery again.',
-          );
-        } else {
-          setJobPhase(status === 'queued' || status === 'pending' ? 'queued' : 'running');
-          setProgressPercent(pct > 0 ? pct : status === 'queued' ? 3 : 8);
-          setProgressStage(status === 'queued' || status === 'pending' ? 'Queued' : 'Running');
-        }
-      } catch (statusErr) {
-        if (statusErr instanceof Error && /failed/i.test(statusErr.message)) {
-          throw statusErr;
-        }
-      }
+      // The polling effect reads this job immediately.
       loadRunsHistory();
     } catch (err: unknown) {
       setPolling(false);
@@ -1203,10 +1198,7 @@ const OntologyWorkspace: React.FC = () => {
                   {r.status === 'completed' && r.result_version_id && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setVersionId(r.result_version_id!);
-                        loadVersion(r.result_version_id!);
-                      }}
+                      onClick={() => setVersionId(r.result_version_id!)}
                       className="or-view-cta shrink-0"
                     >
                       View result
@@ -1224,7 +1216,7 @@ const OntologyWorkspace: React.FC = () => {
           <h2 className="text-sm font-semibold text-[#e8edf4] mb-3">Versions & Export</h2>
           <select
             value={versionId || ''}
-            onChange={e => { const v = e.target.value; setVersionId(v || null); if (v) loadVersion(v); }}
+            onChange={e => setVersionId(e.target.value || null)}
             className="block w-full rounded-xl border border-[rgba(148,163,184,0.2)] bg-[#0a1018]/80 px-3 py-2 text-sm text-[#e8edf4]"
           >
             <option value="">Select version</option>
@@ -1343,14 +1335,23 @@ const OntologyWorkspace: React.FC = () => {
                               <CubeIcon className="w-4 h-4 text-[#5ec8f2]" />
                               Entity catalog
                             </h3>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                              {(canonicalData.entity_catalog as Record<string, unknown>[]).map((e: Record<string, unknown>, i: number) => (
-                                <div key={i} className="or-card p-4" style={{ animationDelay: `${i * 40}ms` }}>
-                                  <div className="font-medium text-[#e8edf4]">{String(e.name ?? e.normalized_name ?? '—')}</div>
-                                  {e.definition ? <div className="text-xs text-[#8b9cb0] mt-1.5 line-clamp-2">{String(e.definition)}</div> : null}
+                            <ResultPage
+                              items={canonicalData.entity_catalog as Record<string, unknown>[]}
+                              label="canonical entities"
+                              size={18}
+                              searchText={catalogEntitySearch}
+                            >
+                              {(page) => (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                  {page.map((e, i) => (
+                                    <div key={i} className="or-card p-4">
+                                      <div className="font-medium text-[#e8edf4]">{String(e.name ?? e.normalized_name ?? '—')}</div>
+                                      {e.definition ? <div className="text-xs text-[#8b9cb0] mt-1.5 line-clamp-2">{String(e.definition)}</div> : null}
+                                    </div>
+                                  ))}
                                 </div>
-                              ))}
-                            </div>
+                              )}
+                            </ResultPage>
                           </section>
                         )}
                         {Array.isArray(canonicalData.relationship_matrix) && (canonicalData.relationship_matrix as Record<string, unknown>[]).length > 0 && (
@@ -1374,26 +1375,35 @@ const OntologyWorkspace: React.FC = () => {
                               <TagIcon className="w-4 h-4 text-[#9b8bd4]" />
                               Attribute catalog
                             </h3>
-                            <div className="rounded-2xl border border-[rgba(148,163,184,0.14)] overflow-hidden">
-                              <table className="min-w-full text-sm">
-                                <thead className="bg-white/[0.03]">
-                                  <tr>
-                                    <th className="px-4 py-2.5 text-left text-[10px] uppercase tracking-[0.14em] text-[#8b9cb0]">Entity</th>
-                                    <th className="px-4 py-2.5 text-left text-[10px] uppercase tracking-[0.14em] text-[#8b9cb0]">Attribute</th>
-                                    <th className="px-4 py-2.5 text-left text-[10px] uppercase tracking-[0.14em] text-[#8b9cb0]">Type</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-[rgba(148,163,184,0.08)]">
-                                  {(canonicalData.attribute_catalog as Record<string, unknown>[]).map((a: Record<string, unknown>, i: number) => (
-                                    <tr key={i} className="hover:bg-white/[0.03]">
-                                      <td className="px-4 py-2.5 text-[#8b9cb0]">{String(a.entity ?? a.class ?? '—')}</td>
-                                      <td className="px-4 py-2.5 font-medium text-[#e8edf4]">{String(a.name ?? a.attribute_name ?? '—')}</td>
-                                      <td className="px-4 py-2.5 or-mono text-[11px] text-[#5ec8f2]">{String(a.data_type ?? a.type ?? '—')}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
+                            <ResultPage
+                              items={canonicalData.attribute_catalog as Record<string, unknown>[]}
+                              label="canonical attributes"
+                              size={24}
+                              searchText={catalogAttributeSearch}
+                            >
+                              {(page) => (
+                                <div className="rounded-2xl border border-[rgba(148,163,184,0.14)] overflow-hidden">
+                                  <table className="min-w-full text-sm">
+                                    <thead className="bg-white/[0.03]">
+                                      <tr>
+                                        <th className="px-4 py-2.5 text-left text-[10px] uppercase tracking-[0.14em] text-[#8b9cb0]">Entity</th>
+                                        <th className="px-4 py-2.5 text-left text-[10px] uppercase tracking-[0.14em] text-[#8b9cb0]">Attribute</th>
+                                        <th className="px-4 py-2.5 text-left text-[10px] uppercase tracking-[0.14em] text-[#8b9cb0]">Type</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[rgba(148,163,184,0.08)]">
+                                      {page.map((a, i) => (
+                                        <tr key={i}>
+                                          <td className="px-4 py-2.5 text-[#8b9cb0]">{String(a.entity ?? a.class ?? '—')}</td>
+                                          <td className="px-4 py-2.5 font-medium text-[#e8edf4]">{String(a.name ?? a.attribute_name ?? '—')}</td>
+                                          <td className="px-4 py-2.5 or-mono text-[11px] text-[#5ec8f2]">{String(a.data_type ?? a.type ?? '—')}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </ResultPage>
                           </section>
                         )}
                         {canonicalData.suggested_sql_ddl && (
@@ -1598,55 +1608,61 @@ const OntologyWorkspace: React.FC = () => {
           ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 or-shell overflow-hidden">
-              {activeTab === 'entities' && (
-                <div className="p-0">
+              {/* Keep review panels mounted so Teams tab flips do not rebuild catalogs. */}
+              {reviewTabsMounted && (
+                <>
+              <div className={activeTab === 'entities' ? 'p-0' : 'hidden'} aria-hidden={activeTab !== 'entities'}>
                   <ResultPanelHeader
                     icon={CubeIcon}
                     title="Entity catalog"
                     subtitle="Concept classes extracted from measured schema / artifacts"
-                    countLabel={`${version.classes.length} entities`}
+                    countLabel={`${version!.classes.length} entities`}
                     tone="teal"
                   />
-                  <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {version.classes.length === 0 && (
-                      <div className="sm:col-span-2 rounded-2xl border border-dashed border-[rgba(148,163,184,0.22)] p-8 text-center text-sm text-[#8b9cb0]">
+                  <div className="p-4">
+                    {version!.classes.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-[rgba(148,163,184,0.22)] p-8 text-center text-sm text-[#8b9cb0]">
                         No entities available in this discovery result.
                       </div>
-                    )}
-                    {version.classes.map((c, idx) => (
-                      <div
-                        key={c.id}
-                        onClick={() => setSelectedElement(c)}
-                        className={`or-card cursor-pointer p-4 ${selectedElement?.id === c.id ? 'is-selected' : ''}`}
-                        style={{ animationDelay: `${idx * 35}ms` }}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[rgba(94,200,242,0.35)] bg-[rgba(94,200,242,0.12)] text-[10px] font-bold text-[#bfeaff]">
-                                {(c.normalized_name || '?').slice(0, 2).toUpperCase()}
-                              </span>
-                              <div className="font-semibold text-[#e8edf4] truncate">{c.normalized_name}</div>
-                            </div>
-                            {c.definition && <div className="text-xs text-[#8b9cb0] mt-2 line-clamp-2">{c.definition}</div>}
+                    ) : (
+                      <ResultPage items={version!.classes} label="entities" size={20} searchText={entitySearchText}>
+                        {(page) => (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {page.map((c) => (
+                              <div
+                                key={c.id}
+                                onClick={() => setSelectedElement(c)}
+                                className={`or-card cursor-pointer p-4 ${selectedElement?.id === c.id ? 'is-selected' : ''}`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[rgba(94,200,242,0.35)] bg-[rgba(94,200,242,0.12)] text-[10px] font-bold text-[#bfeaff]">
+                                        {(c.normalized_name || '?').slice(0, 2).toUpperCase()}
+                                      </span>
+                                      <div className="font-semibold text-[#e8edf4] truncate">{c.normalized_name}</div>
+                                    </div>
+                                    {c.definition && <div className="text-xs text-[#8b9cb0] mt-2 line-clamp-2">{c.definition}</div>}
+                                  </div>
+                                  <StatusChip status={c.status} />
+                                </div>
+                                <div className="mt-3">
+                                  <ConfidenceMeter value={c.confidence_score} />
+                                </div>
+                              </div>
+                            ))}
                           </div>
-                          <StatusChip status={c.status} />
-                        </div>
-                        <div className="mt-3">
-                          <ConfidenceMeter value={c.confidence_score} />
-                        </div>
-                      </div>
-                    ))}
+                        )}
+                      </ResultPage>
+                    )}
                   </div>
-                </div>
-              )}
-              {activeTab === 'relationships' && (
-                <div className="p-0">
+              </div>
+              <div className={activeTab === 'relationships' ? 'p-0' : 'hidden'} aria-hidden={activeTab !== 'relationships'}>
                   <ResultPanelHeader
                     icon={LinkIcon}
                     title="Relationship matrix"
                     subtitle="Semantic links between entity pairs"
-                    countLabel={`${version.relationships.length} relations`}
+                    countLabel={`${version!.relationships.length} relations`}
                     tone="cyan"
                   />
                   <div className="p-4">
@@ -1656,103 +1672,102 @@ const OntologyWorkspace: React.FC = () => {
                       emptyLabel="No relationships available in this discovery result."
                       selectedId={selectedElement && 'relationship_name' in selectedElement ? selectedElement.id : null}
                       onBondClick={(bond) => {
-                        const rel = version.relationships.find((r) => r.id === bond.id);
+                        const rel = version!.relationships.find((r) => r.id === bond.id);
                         if (rel) setSelectedElement(rel);
                       }}
-                      bonds={version.relationships.map((r) => {
-                        const src = version.classes.find((c) => c.id === r.source_class_id)?.normalized_name || r.source_class_id;
-                        const tgt = version.classes.find((c) => c.id === r.target_class_id)?.normalized_name || r.target_class_id;
-                        return {
-                          id: r.id,
-                          source: String(src),
-                          label: r.relationship_name,
-                          target: String(tgt),
-                          meta: r.status ? String(r.status) : undefined,
-                        };
-                      })}
+                      bonds={relationshipBonds}
                     />
                   </div>
-                </div>
-              )}
-              {activeTab === 'attributes' && (
-                <div className="p-0">
+              </div>
+              <div className={activeTab === 'attributes' ? 'p-0' : 'hidden'} aria-hidden={activeTab !== 'attributes'}>
                   <ResultPanelHeader
                     icon={TagIcon}
                     title="Attribute catalog"
                     subtitle="Properties and data types per entity"
-                    countLabel={`${version.attributes.length} attributes`}
+                    countLabel={`${version!.attributes.length} attributes`}
                     tone="violet"
                   />
-                  <div className="p-4 space-y-2.5">
-                    {version.attributes.length === 0 && (
+                  <div className="p-4">
+                    {attributesWithLabels.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-[rgba(148,163,184,0.22)] p-8 text-center text-sm text-[#8b9cb0]">
                         No attributes available in this discovery result.
                       </div>
-                    )}
-                    {version.attributes.map((a, idx) => {
-                      const cls = version.classes.find((c) => c.id === a.class_id)?.normalized_name || a.class_id;
-                      const typeLabel = (a.data_type_guess || 'string').toLowerCase();
-                      return (
-                        <div
-                          key={a.id}
-                          onClick={() => setSelectedElement(a)}
-                          className={`or-card cursor-pointer px-4 py-3 ${selectedElement?.id === a.id ? 'is-selected' : ''}`}
-                          style={{ animationDelay: `${idx * 25}ms` }}
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8b9cb0]">{cls}</span>
-                            <span className="text-[#3a4556]">/</span>
-                            <span className="font-semibold text-[#e8edf4]">{a.attribute_name}</span>
-                            {a.data_type_guess && (
-                              <span className="or-mono px-2 py-0.5 rounded-md border border-[rgba(155,139,212,0.3)] bg-[rgba(155,139,212,0.1)] text-[#c4b8ef] text-[11px]">
-                                {typeLabel}
-                              </span>
-                            )}
-                            {a.required_flag_guess && (
-                              <span className="px-2 py-0.5 rounded-md border border-[rgba(240,137,132,0.35)] bg-[rgba(240,137,132,0.12)] text-[#f08984] text-[10px] font-semibold uppercase tracking-wide">
-                                required
-                              </span>
-                            )}
-                            <span className="ml-auto flex items-center gap-2">
-                              <ConfidenceMeter value={a.confidence_score} tone="lilac" />
-                              <StatusChip status={a.status} />
-                            </span>
+                    ) : (
+                      <ResultPage items={attributesWithLabels} label="attributes" size={20} searchText={attributeSearchText}>
+                        {(page) => (
+                          <div className="space-y-2.5">
+                            {page.map((a) => {
+                              const typeLabel = (a.data_type_guess || 'string').toLowerCase();
+                              return (
+                                <div
+                                  key={a.id}
+                                  onClick={() => setSelectedElement(a)}
+                                  className={`or-card cursor-pointer px-4 py-3 ${selectedElement?.id === a.id ? 'is-selected' : ''}`}
+                                >
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8b9cb0]">{a.entityLabel}</span>
+                                    <span className="text-[#3a4556]">/</span>
+                                    <span className="font-semibold text-[#e8edf4]">{a.attribute_name}</span>
+                                    {a.data_type_guess && (
+                                      <span className="or-mono px-2 py-0.5 rounded-md border border-[rgba(155,139,212,0.3)] bg-[rgba(155,139,212,0.1)] text-[#c4b8ef] text-[11px]">
+                                        {typeLabel}
+                                      </span>
+                                    )}
+                                    {a.required_flag_guess && (
+                                      <span className="px-2 py-0.5 rounded-md border border-[rgba(240,137,132,0.35)] bg-[rgba(240,137,132,0.12)] text-[#f08984] text-[10px] font-semibold uppercase tracking-wide">
+                                        required
+                                      </span>
+                                    )}
+                                    <span className="ml-auto flex items-center gap-2">
+                                      <ConfidenceMeter value={a.confidence_score} tone="lilac" />
+                                      <StatusChip status={a.status} />
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
-                        </div>
-                      );
-                    })}
+                        )}
+                      </ResultPage>
+                    )}
                   </div>
-                </div>
-              )}
-              {activeTab === 'rules' && (
-                <div className="p-0">
+              </div>
+              <div className={activeTab === 'rules' ? 'p-0' : 'hidden'} aria-hidden={activeTab !== 'rules'}>
                   <ResultPanelHeader
                     icon={DocumentMagnifyingGlassIcon}
                     title="Business rules & constraints"
                     subtitle="Invariants and validation rules"
-                    countLabel={`${version.constraints.length} rules`}
+                    countLabel={`${version!.constraints.length} rules`}
                     tone="emerald"
                   />
-                  <div className="p-4 space-y-3">
-                    {version.constraints.length === 0 && (
+                  <div className="p-4">
+                    {version!.constraints.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-[rgba(148,163,184,0.22)] p-8 text-center text-sm text-[#8b9cb0]">
                         No business rules detected in this discovery result.
                       </div>
+                    ) : (
+                      <ResultPage items={version!.constraints} label="rules" size={20} searchText={ruleSearchText}>
+                        {(page) => (
+                          <div className="space-y-3">
+                            {page.map((c) => (
+                              <div key={c.id} className="or-card overflow-hidden">
+                                <div className="px-4 py-2 border-b border-[rgba(62,207,155,0.2)] bg-[rgba(62,207,155,0.08)] flex items-center gap-2">
+                                  <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7ee0b8]">
+                                    {c.constraint_type}
+                                  </span>
+                                </div>
+                                <div className="or-mono px-4 py-3 text-sm text-[#d8f7eb] bg-[#070b12]/50 overflow-x-auto">
+                                  {c.expression}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </ResultPage>
                     )}
-                    {version.constraints.map((c) => (
-                      <div key={c.id} className="or-card overflow-hidden">
-                        <div className="px-4 py-2 border-b border-[rgba(62,207,155,0.2)] bg-[rgba(62,207,155,0.08)] flex items-center gap-2">
-                          <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7ee0b8]">
-                            {c.constraint_type}
-                          </span>
-                        </div>
-                        <div className="or-mono px-4 py-3 text-sm text-[#d8f7eb] bg-[#070b12]/50 overflow-x-auto">
-                          {c.expression}
-                        </div>
-                      </div>
-                    ))}
                   </div>
-                </div>
+              </div>
+                </>
               )}
             </div>
 
@@ -1815,12 +1830,12 @@ const OntologyWorkspace: React.FC = () => {
                           )}
                           <div className="mt-3 or-ribbon text-xs">
                             <span className="text-[#e8edf4]">
-                              {version?.classes.find((c) => c.id === (selectedElement as OntologyRelationship).source_class_id)?.normalized_name ??
+                              {classNameById.get((selectedElement as OntologyRelationship).source_class_id) ??
                                 (selectedElement as OntologyRelationship).source_class_id}
                             </span>
                             <span className="text-[#5ec8f2] or-mono">{(selectedElement as OntologyRelationship).relationship_name}</span>
                             <span className="text-[#d8f4e8]">
-                              {version?.classes.find((c) => c.id === (selectedElement as OntologyRelationship).target_class_id)?.normalized_name ??
+                              {classNameById.get((selectedElement as OntologyRelationship).target_class_id) ??
                                 (selectedElement as OntologyRelationship).target_class_id}
                             </span>
                           </div>
@@ -1830,7 +1845,7 @@ const OntologyWorkspace: React.FC = () => {
                         <div className="mt-3 space-y-1 text-xs text-[#8b9cb0]">
                           <p>
                             <span className="text-[#cbd5e1]">Entity:</span>{' '}
-                            {version?.classes.find((c) => c.id === (selectedElement as OntologyAttribute).class_id)?.normalized_name ??
+                            {classNameById.get((selectedElement as OntologyAttribute).class_id) ??
                               (selectedElement as OntologyAttribute).class_id}
                           </p>
                           {(selectedElement as OntologyAttribute).data_type_guess && (

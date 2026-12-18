@@ -267,15 +267,10 @@ code {
 
 .ontology-result .or-shell {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
   border-radius: 1.35rem;
   border: 1px solid var(--or-line);
-  background:
-    linear-gradient(155deg, rgba(16, 22, 34, 0.92), rgba(10, 14, 22, 0.88));
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 24px 60px -28px rgba(0, 0, 0, 0.65);
+  background: #101822;
 }
 
 .ontology-result .or-shell::before,
@@ -290,6 +285,7 @@ code {
 
 .ontology-result .or-tab-rail {
   display: flex;
+  max-width: 100%;
   gap: 0.35rem;
   padding: 0.4rem;
   border-radius: 999px;
@@ -311,7 +307,6 @@ code {
   font-weight: 500;
   letter-spacing: 0.01em;
   white-space: nowrap;
-  transition: color 0.25s ease, background 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
 }
 
 .ontology-result .or-tab:hover {
@@ -321,33 +316,33 @@ code {
 
 .ontology-result .or-tab.is-active {
   color: #061018;
-  background: linear-gradient(120deg, #5ec8f2 0%, #7ad4c0 55%, #3ecf9b 100%);
+  background: #5ec8f2;
   border-color: transparent;
-  box-shadow: 0 8px 24px -12px rgba(94, 200, 242, 0.7);
-  transform: translateY(-1px);
+}
+
+/* Teams capture struggles with transition thrash while flipping result tabs. */
+.ontology-result,
+.ontology-result * {
+  transition: none !important;
+  scroll-behavior: auto !important;
 }
 
 .ontology-result .or-card {
-  animation: none;
   border-radius: 1.1rem;
   border: 1px solid var(--or-line);
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01));
-  transition: border-color 0.25s ease, transform 0.25s ease, background 0.25s ease;
+  background: #151e2b;
+  content-visibility: auto;
+  contain-intrinsic-size: 140px;
 }
 
 .ontology-result .or-card:hover {
   border-color: rgba(94, 200, 242, 0.35);
-  transform: translateY(-2px);
-  background:
-    linear-gradient(145deg, rgba(94, 200, 242, 0.1), rgba(255, 255, 255, 0.02));
+  background: #192839;
 }
 
 .ontology-result .or-card.is-selected {
   border-color: rgba(94, 200, 242, 0.55);
-  background:
-    linear-gradient(145deg, rgba(94, 200, 242, 0.16), rgba(16, 22, 34, 0.9));
-  box-shadow: 0 0 0 1px rgba(94, 200, 242, 0.2), 0 18px 40px -24px rgba(94, 200, 242, 0.45);
+  background: #193247;
 }
 
 .ontology-result .or-flow-line {
@@ -370,27 +365,26 @@ code {
   padding: 0.35rem 0.85rem;
   border-radius: 999px;
   border: 1px solid rgba(94, 200, 242, 0.4);
-  background: linear-gradient(120deg, rgba(94, 200, 242, 0.22), rgba(62, 207, 155, 0.14));
+  background: #193247;
   color: #bfeaff;
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
   animation: none;
 }
 
 .ontology-result .or-view-cta:hover {
-  transform: translateY(-1px) scale(1.02);
-  background: linear-gradient(120deg, rgba(94, 200, 242, 0.35), rgba(62, 207, 155, 0.22));
-  box-shadow: 0 10px 28px -14px rgba(94, 200, 242, 0.7);
+  transform: none;
+  background: #193247;
+  box-shadow: none;
 }
 
 .ontology-result .or-stat {
   border-radius: 1rem;
   border: 1px solid var(--or-line);
   padding: 0.9rem 1rem;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
+  background: #151e2b;
 }
 
 .ontology-result .or-ribbon {
@@ -405,16 +399,7 @@ code {
     linear-gradient(105deg, rgba(94, 200, 242, 0.06), transparent 40%, rgba(62, 207, 155, 0.06));
 }
 
-/* Relationship constellation — bond arcs (Canonical matrix + Graph edge types) */
-@keyframes or-bond-rise {
-  from { opacity: 0; transform: translateY(10px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes or-bond-dash {
-  to { stroke-dashoffset: -48; }
-}
-
+/* Static direction markers keep relationship cards still during screen sharing. */
 .ontology-result .or-bond-gallery {
   position: relative;
 }
@@ -439,7 +424,6 @@ code {
   font-size: 0.7rem;
   font-weight: 500;
   letter-spacing: 0.02em;
-  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -456,34 +440,23 @@ code {
 
 .ontology-result .or-bond-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
   gap: 0.75rem;
-}
-
-@media (min-width: 900px) {
-  .ontology-result .or-bond-grid {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 
 .ontology-result .or-bond {
   display: grid;
-  grid-template-columns: minmax(72px, 0.85fr) minmax(120px, 1.4fr) minmax(72px, 0.85fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
   align-items: center;
   gap: 0.35rem;
   padding: 0.85rem 0.9rem 1rem;
   border-radius: 1.15rem;
   border: 1px solid rgba(148, 163, 184, 0.14);
-  background:
-    radial-gradient(120% 80% at 50% -20%, rgba(94, 200, 242, 0.12), transparent 55%),
-    linear-gradient(160deg, rgba(255, 255, 255, 0.04), rgba(8, 12, 20, 0.55));
-  animation: none;
-  transition: opacity 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+  background: #151e2b;
 }
 
 .ontology-result .or-bond:hover {
   border-color: rgba(94, 200, 242, 0.4);
-  transform: translateY(-2px);
 }
 
 .ontology-result .or-bond.is-dimmed {
@@ -493,7 +466,7 @@ code {
 
 .ontology-result .or-bond.is-selected {
   border-color: rgba(94, 200, 242, 0.55);
-  box-shadow: 0 0 0 1px rgba(94, 200, 242, 0.25), 0 18px 40px -24px rgba(94, 200, 242, 0.5);
+  background: #193247;
 }
 
 .ontology-result .or-bond--interactive {
@@ -524,17 +497,11 @@ code {
   font-weight: 700;
   letter-spacing: 0.04em;
   color: #061018;
-  background: linear-gradient(145deg, #5ec8f2, #7ad4c0);
-  box-shadow:
-    0 0 0 3px rgba(94, 200, 242, 0.18),
-    0 8px 20px -10px rgba(94, 200, 242, 0.65);
+  background: #5ec8f2;
 }
 
 .ontology-result .or-bond__orb--target {
-  background: linear-gradient(145deg, #3ecf9b, #5ec8f2);
-  box-shadow:
-    0 0 0 3px rgba(62, 207, 155, 0.18),
-    0 8px 20px -10px rgba(62, 207, 155, 0.55);
+  background: #3ecf9b;
 }
 
 .ontology-result .or-bond__name {
@@ -558,22 +525,19 @@ code {
   justify-content: center;
 }
 
-.ontology-result .or-bond__svg {
+.ontology-result .or-bond__bridge::before {
+  content: '';
   position: absolute;
-  inset: 0;
   width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
+  border-top: 1px solid var(--or-cyan);
 }
 
-.ontology-result .or-bond__arc {
-  stroke-dasharray: 6 6;
-  animation: none;
-}
-
-.ontology-result .or-bond__pulse {
-  filter: drop-shadow(0 0 4px rgba(94, 200, 242, 0.9));
+.ontology-result .or-bond__bridge::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  border-left: 6px solid var(--or-cyan);
+  border-block: 4px solid transparent;
 }
 
 .ontology-result .or-bond__label {
@@ -583,12 +547,11 @@ code {
   flex-direction: column;
   align-items: center;
   gap: 0.2rem;
-  max-width: 92%;
+  max-width: calc(100% - 20px);
   padding: 0.35rem 0.65rem;
   border-radius: 999px;
   border: 1px solid rgba(94, 200, 242, 0.35);
-  background: rgba(6, 10, 18, 0.88);
-  box-shadow: 0 10px 28px -16px rgba(94, 200, 242, 0.55);
+  background: #09121e;
 }
 
 .ontology-result .or-bond__label-text {
