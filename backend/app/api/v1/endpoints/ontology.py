@@ -2,7 +2,6 @@
 import os
 import threading
 import uuid
-import json
 import html
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -61,7 +60,6 @@ artifact_loader = ArtifactLoader()
 export_service = OntologyExportService()
 llm_ontology = LLMOntologyService()
 enrichment_service = OntologyEnrichmentService(persistence=persistence)
-FABRICS_STORAGE_FILE = os.path.join(settings.DATA_DIR, "fabrics.json")
 
 
 def _source_type_from_name(file_name: str, fallback: str = "xml") -> str:
@@ -103,33 +101,17 @@ def _extract_fabric_reference_from_project(project: Any) -> Dict[str, Optional[s
 
 
 def _load_fabric_by_id(fabric_id: str) -> Optional[Dict[str, Any]]:
-    if not fabric_id or not os.path.exists(FABRICS_STORAGE_FILE):
-        return None
-    try:
-        with open(FABRICS_STORAGE_FILE, "r", encoding="utf-8") as f:
-            fabrics = json.load(f)
-        if not isinstance(fabrics, list):
-            return None
-        return next((item for item in fabrics if isinstance(item, dict) and item.get("id") == fabric_id), None)
-    except Exception:
-        return None
+    return fabric_store.get(fabric_id) if fabric_id else None
 
 
 def _load_fabric_by_name(fabric_name: str) -> Optional[Dict[str, Any]]:
-    if not fabric_name or not os.path.exists(FABRICS_STORAGE_FILE):
+    if not fabric_name:
         return None
-    try:
-        with open(FABRICS_STORAGE_FILE, "r", encoding="utf-8") as f:
-            fabrics = json.load(f)
-        if not isinstance(fabrics, list):
-            return None
-        target = fabric_name.strip().lower()
-        return next(
-            (item for item in fabrics if isinstance(item, dict) and str(item.get("name", "")).strip().lower() == target),
-            None,
-        )
-    except Exception:
-        return None
+    target = fabric_name.strip().lower()
+    return next(
+        (item for item in fabric_store.list_all_dicts() if str(item.get("name", "")).strip().lower() == target),
+        None,
+    )
 
 
 def _materialize_fabric_documents_to_xml(fabric_id: str) -> Optional[str]:

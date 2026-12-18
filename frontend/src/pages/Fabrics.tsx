@@ -52,6 +52,7 @@ function fabricListFingerprint(list: KnowledgeFabric[]): string {
     .map((f) =>
       [
         f.id,
+        f.owner_id,
         f.name,
         f.status,
         f.model_status,
@@ -91,7 +92,7 @@ const Fabrics: React.FC = () => {
     phase: 'deleting' | 'deleted' | 'error';
     message?: string;
   } | null>(null);
-  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const catalogVersion = useRef(0);
   const deletingIdRef = useRef<string | null>(null);
   const fabricsRef = useRef<KnowledgeFabric[]>([]);
   const fabricJobsRef = useRef<Record<string, PlatformJob[]>>({});
@@ -105,17 +106,6 @@ const Fabrics: React.FC = () => {
     fabricJobsRef.current = fabricJobs;
   }, [fabricJobs]);
 
-  const applyFabricList = useCallback((list: KnowledgeFabric[]) => {
-    const hidden = deletedIdsRef.current;
-    const inflight = deletingIdRef.current;
-    const next = list.filter((fabric) => !hidden.has(fabric.id) && fabric.id !== inflight);
-    if (fabricListFingerprint(next) === fabricListFingerprint(fabricsRef.current)) {
-      return next;
-    }
-    setFabrics(next);
-    return next;
-  }, []);
-
   const fetchFabricsFromApi = async () => {
     const response = await apiRequest('api/v1/knowledge/');
     if (!response.ok) return null;
@@ -125,6 +115,7 @@ const Fabrics: React.FC = () => {
   };
 
   const loadJobsForFabrics = useCallback(async (list: KnowledgeFabric[]) => {
+    const version = catalogVersion.current;
     // Prefer fabrics that already show active work, otherwise the first few.
     const prior = fabricJobsRef.current;
     const withActive = list.filter((f) =>
@@ -144,6 +135,7 @@ const Fabrics: React.FC = () => {
       })
     );
 
+    if (version !== catalogVersion.current) return;
     setFabricJobs((prev) => {
       let changed = false;
       const next = { ...prev };
@@ -162,26 +154,32 @@ const Fabrics: React.FC = () => {
     const showSpinner = options?.showSpinner ?? !silent;
     if (pollInFlightRef.current && silent) return;
     pollInFlightRef.current = true;
+    const version = catalogVersion.current;
     try {
       if (showSpinner) setRefreshing(true);
       if (!silent && fabricsRef.current.length === 0) setInitialLoading(true);
 
       const list = await fetchFabricsFromApi();
+      // Ignore only requests started before a confirmed delete. Subsequent
+      // refreshes must reflect the server, not a browser-only list of hidden IDs.
+      if (version !== catalogVersion.current) return;
       if (list) {
-        const applied = applyFabricList(list);
-        await loadJobsForFabrics(applied);
+        if (fabricListFingerprint(list) !== fabricListFingerprint(fabricsRef.current)) {
+          setFabrics(list);
+        }
+        await loadJobsForFabrics(list);
       } else if (!silent) {
         setFabrics([]);
       }
     } catch (error) {
       console.error('Error fetching fabrics:', error);
-      if (!silent) setFabrics([]);
+      if (!silent && version === catalogVersion.current) setFabrics([]);
     } finally {
       pollInFlightRef.current = false;
       if (showSpinner) setRefreshing(false);
       setInitialLoading(false);
     }
-  }, [applyFabricList, loadJobsForFabrics]);
+  }, [loadJobsForFabrics]);
 
   useEffect(() => {
     refreshCatalog({ silent: false, showSpinner: false });
@@ -274,32 +272,34 @@ const Fabrics: React.FC = () => {
 
   const handleDeleteFabric = async (fabric: KnowledgeFabric) => {
     if (deletingIdRef.current) return;
+    if (!window.confirm(`Permanently delete "${fabric.name}" for everyone? This cannot be undone.`)) return;
     deletingIdRef.current = fabric.id;
     setDeleteCard({ fabric, phase: 'deleting' });
-    setFabrics((prev) => prev.filter((item) => item.id !== fabric.id));
     try {
-      const response = await authenticatedFetch(getApiUrl(`api/v1/knowledge/${fabric.id}`), {
+      const response = await apiRequest(`api/v1/knowledge/${encodeURIComponent(fabric.id)}`, {
         method: 'DELETE',
       });
-      const payload = await response.json().catch(() => ({} as { success?: boolean; message?: string; detail?: unknown }));
-      const detail = typeof payload.detail === 'string' ? payload.detail : '';
-      const message = detail || payload.message || '';
-      const explicitFailure = payload.success === false || /failed to delete/i.test(message);
-      const removed = !explicitFailure && (response.ok || response.status === 404);
-      if (!removed) {
-        throw new Error(message || 'Could not delete this fabric');
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.success !== true) {
+        const detail = typeof payload?.detail === 'string' ? payload.detail : '';
+        throw new Error(detail || payload?.message || 'The server did not confirm deletion. Refresh the catalog and try again.');
       }
-      deletedIdsRef.current.add(fabric.id);
-      deletingIdRef.current = null;
+      catalogVersion.current++;
+      setFabrics(prev => prev.filter(item => item.id !== fabric.id));
+      setFabricJobs(prev => {
+        const next = { ...prev };
+        delete next[fabric.id];
+        return next;
+      });
       setDeleteCard({ fabric, phase: 'deleted' });
     } catch (error) {
-      deletingIdRef.current = null;
-      setFabrics((prev) => (prev.some((item) => item.id === fabric.id) ? prev : [fabric, ...prev]));
       setDeleteCard({
         fabric,
         phase: 'error',
         message: error instanceof Error ? error.message : 'Could not delete this fabric',
       });
+    } finally {
+      deletingIdRef.current = null;
     }
   };
 
@@ -667,15 +667,18 @@ const Fabrics: React.FC = () => {
                     <ShareIcon className="h-3.5 w-3.5" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleDeleteFabric(fabric)}
-                  disabled={deleteCard?.phase === 'deleting'}
-                  className={`${iconButton} hover:text-[#f08984] disabled:opacity-40`}
-                  title="Delete"
-                >
-                  <TrashIcon className="h-3.5 w-3.5" />
-                </button>
+                {(isAdmin || (currentUser?.id && fabric.owner_id === currentUser.id)) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFabric(fabric)}
+                    disabled={deleteCard?.phase === 'deleting'}
+                    className={`${iconButton} hover:text-[#f08984] disabled:opacity-40`}
+                    title="Delete"
+                    aria-label={`Delete ${fabric.name}`}
+                  >
+                    <TrashIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 {fabric.source_type === 'codebase' && (
                   <button
                     type="button"

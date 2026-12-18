@@ -69,6 +69,14 @@ class FabricRecord(Base):
     jobs: Mapped[list["FabricJobRecord"]] = relationship(back_populates="fabric", cascade="all, delete-orphan")
 
 
+class DeletedFabricRecord(Base):
+    """Retain only the ID so older backups and late jobs cannot republish a fabric."""
+
+    __tablename__ = "deleted_fabrics"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+
+
 class FabricJobRecord(Base):
     __tablename__ = "fabric_jobs"
 

@@ -7,6 +7,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
+from app.api.v1.endpoints.fabric_delete import router as fabric_delete_router
 from app.models.knowledge import (
     UploadRequest, DatabaseConnection, MongoDBConnection, SearchRequest, 
     KnowledgeSource, SearchResult, SearchResponse, 
@@ -44,7 +45,6 @@ from app.services import agent_memory_service
 from app.utils.json_sanitize import sanitize_for_json
 from app.services.upload_registry import UploadNotFoundError, upload_registry
 from app.services.fabric_pipeline.pipelines import (
-    delete_fabric_artifacts,
     refresh_composite_pipeline,
     run_composite_pipeline,
     run_document_pipeline,
@@ -66,10 +66,7 @@ import psycopg2
 import mysql.connector
 
 router = APIRouter()
-
-# Persistent storage file path (configurable via KF_DATA_DIR env var; defaults
-# to <backend>/data/fabrics.json so the app runs out of Docker too).
-FABRICS_STORAGE_FILE = os.path.join(settings.DATA_DIR, "fabrics.json")
+router.include_router(fabric_delete_router)
 
 # Ensure data directory exists
 os.makedirs(settings.DATA_DIR, exist_ok=True)
@@ -343,27 +340,6 @@ def _source_counts_from_fetched(
     for name, rows in tables.items():
         counts.setdefault(name, len(rows))
     return counts
-
-
-def _delete_fabric_fully(fabric_id: str) -> bool:
-    """Remove the catalog record first, then vectors, the table store and the manifest.
-
-    The catalog row goes first so a refresh cannot show the fabric again while
-    index cleanup is still running.
-    """
-    removed = bool(fabric_store.delete(fabric_id))
-    try:
-        vector_service.delete_source_documents(fabric_id)
-    except Exception as exc:
-        print(f"Vector cleanup for {fabric_id}: {exc}")
-    delete_fabric_artifacts(fabric_id)
-    return removed
-
-
-def _finish_delete(fabric_id: str) -> Dict[str, Any]:
-    if _delete_fabric_fully(fabric_id):
-        return {"success": True, "message": "Knowledge fabric deleted"}
-    raise HTTPException(status_code=404, detail="Knowledge fabric not found")
 
 
 def _remember_query(
@@ -2919,16 +2895,6 @@ async def update_fabric_guardrails(fabric_id: str, request: UpdateGuardrailsRequ
             error=str(e),
         )
 
-@router.delete("/{source_id}")
-async def delete_knowledge_source(source_id: str):
-    """Delete a knowledge source and its Release 2.0 artifacts."""
-    try:
-        return _finish_delete(source_id)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete knowledge fabric: {e}")
-
 @router.post("/create-pdf-fabric", response_model=APIResponse)
 async def create_pdf_knowledge_fabric(request: CreatePDFFabricRequest):
     """Create a knowledge fabric from the uploaded files named in the request.
@@ -3690,16 +3656,6 @@ async def clear_progress(progress_id: str):
         return {"success": True, "message": "Progress cleared"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-@router.delete("/{fabric_id}")
-async def delete_knowledge_fabric(fabric_id: str):
-    """Delete a knowledge fabric and its Release 2.0 artifacts."""
-    try:
-        return _finish_delete(fabric_id)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete knowledge fabric: {e}")
 
 @router.get("/{source_id}/documents")
 async def get_source_documents(source_id: str):

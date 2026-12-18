@@ -1,16 +1,22 @@
-"""Durable fabric metadata store (PostgreSQL/SQLite with JSON fallback)."""
+"""Durable fabric metadata store (PostgreSQL/SQLite with JSON import and backup)."""
 from __future__ import annotations
 
 import json
 import logging
 import os
+import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from app.core.config import settings
 from app.core.user_context import get_current_user_id
-from app.db.models import FabricRecord
+from app.db.models import (
+    DeletedFabricRecord, FabricRecord, GraphBuildRunRecord, GraphEdgeRecord,
+    GraphNodeRecord, UserRecord,
+)
 from app.db.session import db_session, get_session_factory, init_db
+from app.services.auth_service import auth_service
+from app.services.enterprise.ops import AccessDenied, can_view_fabric
 from app.utils.json_sanitize import sanitize_for_json
 
 logger = logging.getLogger(__name__)
@@ -22,7 +28,6 @@ class FabricStore:
     """Single source of truth for fabric metadata."""
 
     def __init__(self) -> None:
-        self._cache: List[Dict[str, Any]] = []
         self._initialized = False
 
     def initialize(self) -> None:
@@ -30,9 +35,8 @@ class FabricStore:
             return
         init_db()
         self._migrate_json_if_needed()
-        self._cache = self.list_all_dicts()
         self._initialized = True
-        logger.info("FabricStore ready (%d fabrics)", len(self._cache))
+        logger.info("FabricStore ready")
 
     def _load_json_fabrics(self) -> List[Dict[str, Any]]:
         if not os.path.exists(FABRICS_JSON):
@@ -62,11 +66,12 @@ class FabricStore:
         session = get_session_factory()()
         try:
             existing = {r.id for r in session.query(FabricRecord.id).all()}
-            missing = [f for f in fabrics if f.get("id") not in existing]
+            deleted = {r.id for r in session.query(DeletedFabricRecord.id).all()}
+            missing = [f for f in fabrics if f["id"] not in existing and f["id"] not in deleted]
             if not missing:
                 return
             for fab in missing:
-                self._upsert_record(session, fab)
+                self._upsert_record(session, fab, importing=True)
             session.commit()
             logger.info("Migrated %d missing fabrics from JSON to database", len(missing))
         except Exception as exc:
@@ -97,16 +102,19 @@ class FabricStore:
         })
         return sanitize_for_json(data)
 
-    def _upsert_record(self, session, fabric: Dict[str, Any]) -> FabricRecord:
+    def _upsert_record(self, session, fabric: Dict[str, Any], *, importing: bool = False) -> FabricRecord:
         fid = fabric["id"]
         rec = session.get(FabricRecord, fid)
         if rec is None:
+            if session.get(DeletedFabricRecord, fid) is not None:
+                raise ValueError("Cannot save a deleted fabric")
             rec = FabricRecord(id=fid, payload={})
             session.add(rec)
         rec.name = fabric.get("name") or fid
-        owner_id = fabric.get("owner_id") or get_current_user_id()
-        if owner_id:
-            rec.owner_id = owner_id
+        if not rec.owner_id:
+            rec.owner_id = fabric.get("owner_id") or (fabric.get("access") or {}).get("owner_id")
+            if not rec.owner_id and not importing:
+                rec.owner_id = get_current_user_id()
         rec.source_type = fabric.get("source_type") or "unknown"
         rec.description = fabric.get("description")
         rec.status = fabric.get("status") or "active"
@@ -124,73 +132,36 @@ class FabricStore:
         rec.updated_at = datetime.utcnow()
         return rec
 
-    def list_all_dicts(self) -> List[Dict[str, Any]]:
-        owner_id = get_current_user_id()
-        session = get_session_factory()()
-        try:
+    def _catalog_rows(self) -> List[Dict[str, Any]]:
+        # An empty database is a valid catalog, including after deleting the
+        # last fabric. JSON is imported at startup, never on a read miss.
+        with get_session_factory()() as session:
             query = session.query(FabricRecord).order_by(FabricRecord.created_at.desc())
-            records = query.all()
-            rows = [self._record_to_dict(r) for r in records]
-            if owner_id:
-                from app.services.enterprise.ops import can_view_fabric
-                from app.services.auth_service import auth_service
+            return [self._record_to_dict(r) for r in query.all()]
 
-                user = auth_service.get_user_by_id(owner_id)
-                if user and auth_service.is_admin(user):
-                    return rows
-                return [r for r in rows if can_view_fabric(r, owner_id)]
-            if rows:
-                return rows
-        finally:
-            session.close()
-        if owner_id:
-            return []
-        if os.path.exists(FABRICS_JSON):
-            try:
-                with open(FABRICS_JSON, "r", encoding="utf-8") as f:
-                    return sanitize_for_json(json.load(f))
-            except Exception:
-                pass
-        return []
+    def list_all_dicts(self) -> List[Dict[str, Any]]:
+        rows = self._catalog_rows()
+        user_id = get_current_user_id()
+        if not user_id or auth_service.is_admin(auth_service.get_user_by_id(user_id)):
+            return rows
+        return [r for r in rows if can_view_fabric(r, user_id)]
 
     def get(self, fabric_id: str) -> Optional[Dict[str, Any]]:
         owner_id = get_current_user_id()
-        session = get_session_factory()()
-        try:
+        with get_session_factory()() as session:
             rec = session.get(FabricRecord, fabric_id)
-            if rec:
-                data = self._record_to_dict(rec)
-                return data if self._visible_to(data, owner_id) else None
-        finally:
-            session.close()
-        cached = next((f for f in self._cache if f.get("id") == fabric_id), None)
-        if cached:
-            return cached if self._visible_to(cached, owner_id) else None
-        for fab in self._load_json_fabrics():
-            if fab.get("id") != fabric_id:
-                continue
-            data = sanitize_for_json(fab)
-            return data if self._visible_to(data, owner_id) else None
-        return None
-
-    @staticmethod
-    def _visible_to(fabric: Dict[str, Any], owner_id: Optional[str]) -> bool:
-        if not owner_id:
-            return True
-        from app.services.enterprise.ops import can_view_fabric
-        from app.services.auth_service import auth_service
-
-        user = auth_service.get_user_by_id(owner_id)
-        if user and auth_service.is_admin(user):
-            return True
-        return can_view_fabric(fabric, owner_id)
+            if not rec:
+                return None
+            data = self._record_to_dict(rec)
+            if not owner_id or auth_service.is_admin(session.get(UserRecord, owner_id)):
+                return data
+            return data if can_view_fabric(data, owner_id) else None
 
     def save(self, fabric: Dict[str, Any]) -> Dict[str, Any]:
         fabric = sanitize_for_json(fabric)
         with db_session() as session:
             self._upsert_record(session, fabric)
         self._write_json_backup()
-        self._cache = self.list_all_dicts()
         return fabric
 
     def save_all(self, fabrics: List[Dict[str, Any]]) -> None:
@@ -198,56 +169,31 @@ class FabricStore:
             for fab in fabrics:
                 self._upsert_record(session, fab)
         self._write_json_backup()
-        self._cache = fabrics
 
     def delete(self, fabric_id: str) -> bool:
-        """Remove a fabric the caller can see.
-
-        The catalog row is deleted before the JSON backup is rewritten. A row
-        that exists only in ``fabrics.json`` is removed there too, so a later
-        list cannot bring it back.
-        """
-        owner_id = get_current_user_id()
-        removed = False
+        """Delete as owner, active admin or an internal system caller."""
+        user_id = get_current_user_id()
         with db_session() as session:
-            rec = session.get(FabricRecord, fabric_id)
-            if rec:
-                if owner_id and rec.owner_id and rec.owner_id != owner_id:
-                    return False
-                if owner_id and rec.owner_id is None:
-                    return False
-                session.delete(rec)
-                removed = True
-        self._cache = [f for f in self._cache if f.get("id") != fabric_id]
-        if removed:
-            try:
-                self._write_json_backup()
-            except Exception:
-                logger.warning("Fabric %s deleted but JSON backup failed", fabric_id, exc_info=True)
-            return True
-        return self._remove_from_json(fabric_id, owner_id)
+            rec = session.get(FabricRecord, fabric_id, with_for_update=True)
+            if rec is None:
+                return False
+            if user_id and rec.owner_id != user_id:
+                if not auth_service.is_admin(session.get(UserRecord, user_id)):
+                    raise AccessDenied("Only the fabric owner or an administrator can delete this fabric.")
 
-    def _remove_from_json(self, fabric_id: str, owner_id: Optional[str]) -> bool:
-        fabrics = self._load_json_fabrics()
-        kept: List[Dict[str, Any]] = []
-        removed = False
-        for fab in fabrics:
-            if fab.get("id") != fabric_id:
-                kept.append(fab)
-                continue
-            row_owner = fab.get("owner_id")
-            if owner_id and row_owner and row_owner != owner_id:
-                kept.append(fab)
-                continue
-            if owner_id and not row_owner:
-                kept.append(fab)
-                continue
-            removed = True
-        if not removed:
-            return False
-        os.makedirs(settings.DATA_DIR, exist_ok=True)
-        with open(FABRICS_JSON, "w", encoding="utf-8") as f:
-            json.dump(kept, f, indent=2, default=str)
+            # Commit the deletion marker with the row removal. A stale backup
+            # or a job finishing after the delete must not recreate this ID.
+            session.add(DeletedFabricRecord(id=fabric_id))
+            for model in (GraphEdgeRecord, GraphNodeRecord, GraphBuildRunRecord):
+                session.query(model).filter(model.fabric_id == fabric_id).delete(synchronize_session=False)
+            session.delete(rec)
+
+        try:
+            self._write_json_backup()
+        except Exception:
+            # The transaction already committed. The marker protects against
+            # a stale backup, and the caller must still clean up the artifacts.
+            logger.warning("Fabric %s deleted but JSON backup failed", fabric_id, exc_info=True)
         return True
 
     def link_ontology(self, fabric_id: str, project_id: str, version_id: Optional[str] = None) -> bool:
@@ -262,9 +208,16 @@ class FabricStore:
 
     def _write_json_backup(self) -> None:
         os.makedirs(settings.DATA_DIR, exist_ok=True)
-        fabrics = self.list_all_dicts()
-        with open(FABRICS_JSON, "w", encoding="utf-8") as f:
-            json.dump(fabrics, f, indent=2, default=str)
+        # The backup is shared, not scoped to the user making the change.
+        fabrics = self._catalog_rows()
+        tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=settings.DATA_DIR, delete=False)
+        try:
+            with tmp as f:
+                json.dump(fabrics, f, indent=2, default=str)
+            os.replace(tmp.name, FABRICS_JSON)
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
 
 
 fabric_store = FabricStore()
