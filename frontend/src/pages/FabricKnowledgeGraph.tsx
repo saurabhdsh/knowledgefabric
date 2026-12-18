@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import * as d3 from 'd3';
+import GraphCanvas from '../components/graph/GraphCanvas';
+import type { GraphNodeType, GraphNode, GraphEdge } from '../components/graph/graphModel';
 import { apiRequest, authenticatedFetch, getApiUrl } from '../utils/api';
 import { renderLlmGraphInsight } from '../utils/renderLlmGraphInsight';
 import FabricPlatformPanel from '../components/FabricPlatformPanel';
@@ -11,25 +12,6 @@ import {
   shouldShowPharmaGraphUi,
   type PharmaGraphLens,
 } from '../utils/pharmaGraphLens';
-
-type GraphNodeType = 'fabric' | 'collection' | 'entity' | 'class' | 'code' | 'workspace';
-
-interface GraphNode extends d3.SimulationNodeDatum {
-  id: string;
-  label: string;
-  type: GraphNodeType;
-  weight: number;
-  group?: string;
-  properties?: Record<string, unknown>;
-}
-
-interface GraphEdge extends d3.SimulationLinkDatum<GraphNode> {
-  source: string | GraphNode;
-  target: string | GraphNode;
-  relation: string;
-  weight: number;
-  properties?: Record<string, unknown>;
-}
 
 interface GraphViewOption {
   id: string;
@@ -198,8 +180,11 @@ function buildGraphLegend(
     addNode('class', 'Ontology class', 'bg-violet-400');
     addEdge('mentions', 'Mentions', 'bg-cyan-400');
     addEdge('related_to', 'Related to', 'bg-fuchsia-400');
+    for (const rel of ['references', 'contains', 'includes'] as const) {
+      addEdge(rel, DATA_EDGE_LABELS[rel], 'bg-emerald-400');
+    }
     const other = Array.from(presentRelations).some(
-      (r) => !['mentions', 'related_to'].includes(r)
+      (r) => !['mentions', 'related_to', 'references', 'contains', 'includes'].includes(r)
     );
     if (other) {
       items.push({
@@ -308,9 +293,6 @@ function normalizeGraphPayload(data: Record<string, unknown>): {
 
 const FabricKnowledgeGraph: React.FC = () => {
   const { fabricId } = useParams();
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const zoomBehaviorRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
-  const rootGroupRef = useRef<d3.Selection<SVGGElement, unknown, null, undefined> | null>(null);
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [edges, setEdges] = useState<GraphEdge[]>([]);
   const [fabricName, setFabricName] = useState<string>('Knowledge Fabric');
@@ -322,11 +304,7 @@ const FabricKnowledgeGraph: React.FC = () => {
   const [showMentions, setShowMentions] = useState(true);
   const [showRelated, setShowRelated] = useState(true);
   const [showOtherRelations, setShowOtherRelations] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
   const [focusHops, setFocusHops] = useState<0 | 1 | 2>(0);
-  const [zoomLevel, setZoomLevel] = useState(1);
-  const zoomLabelRef = useRef<HTMLDivElement | null>(null);
-  const selectedNodeRef = useRef<GraphNode | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [renameSaving, setRenameSaving] = useState(false);
@@ -353,6 +331,7 @@ const FabricKnowledgeGraph: React.FC = () => {
   const [graphNote, setGraphNote] = useState<string | null>(null);
   const [availableViews, setAvailableViews] = useState<GraphViewOption[]>([]);
   const [activeView, setActiveView] = useState<string>('auto');
+  const [requestedView, setRequestedView] = useState<string>('auto');
   const [rebuildRequired, setRebuildRequired] = useState(false);
   const [sampleMeta, setSampleMeta] = useState<{ size?: number; total?: number; capped?: boolean }>({});
   const [selectedEdge, setSelectedEdge] = useState<GraphEdge | null>(null);
@@ -361,7 +340,14 @@ const FabricKnowledgeGraph: React.FC = () => {
 
   const showPharmaGraphUi = shouldShowPharmaGraphUi(getWeaveDomain(), fabricDetails);
 
-  const loadGraph = useCallback(async () => {
+  const refreshGraph = useCallback(() => setGraphReloadKey(key => key + 1), []);
+  const selectItem = useCallback((node: GraphNode | null, edge: GraphEdge | null) => {
+    setSelectedNode(node);
+    setSelectedEdge(edge);
+    setServerFocusIds(null);
+  }, []);
+
+  const loadGraph = useCallback(async (signal: AbortSignal) => {
     if (!fabricId) return;
     try {
       setLoading(true);
@@ -370,15 +356,16 @@ const FabricKnowledgeGraph: React.FC = () => {
       setSelectedEdge(null);
       setLlmInsight(null);
       setLlmInsightLoading(true);
-      const viewParam = activeView && activeView !== 'auto' ? `&view=${encodeURIComponent(activeView)}` : '';
+      const viewParam = requestedView !== 'auto' ? `&view=${encodeURIComponent(requestedView)}` : '';
       // Fast path: render the graph without waiting on the LLM briefing.
       const response = await apiRequest(
-        `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=false${viewParam}`
+        `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=false${viewParam}`, { signal }
       );
       if (response.status === 401) {
         throw new Error('Session expired after a long fabric create. Sign in again, then reopen this fabric from Available Fabrics.');
       }
       const payload = await response.json();
+      if (signal.aborted) return;
       if (!response.ok || !payload?.success) {
         throw new Error(payload?.detail || payload?.message || payload?.error || `Request failed: ${response.status}`);
       }
@@ -398,7 +385,7 @@ const FabricKnowledgeGraph: React.FC = () => {
         capped: normalized.sampleCapped,
       });
       // Reflect the server-chosen view on first load without re-fetching.
-      setActiveView((prev) => (prev === 'auto' ? normalized.activeView || 'data' : prev));
+      setActiveView(requestedView === 'auto' ? normalized.activeView : requestedView);
       setAnalytics((data.analytics as GraphAnalytics) || null);
       setFabricDetails((data.fabric_details as FabricDetails) || null);
       setLoading(false);
@@ -406,31 +393,35 @@ const FabricKnowledgeGraph: React.FC = () => {
       // Second pass: Key Insights briefing (runs in API threadpool; does not block Fabrics).
       try {
         const insightRes = await apiRequest(
-          `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=true${viewParam}`
+          `api/v1/knowledge/${fabricId}/knowledge-graph?include_llm=true${viewParam}`, { signal }
         );
         if (insightRes.ok) {
           const insightPayload = await insightRes.json();
-          if (insightPayload?.success) {
+          if (!signal.aborted && insightPayload?.success) {
             setLlmInsight((insightPayload.data?.llm_insight as LLMInsight) || null);
           }
         }
       } catch {
+        if (signal.aborted) return;
         setLlmInsight({
           generated: false,
           summary: 'Could not generate LLM insight for this graph.',
         });
       } finally {
-        setLlmInsightLoading(false);
+        if (!signal.aborted) setLlmInsightLoading(false);
       }
     } catch (err: unknown) {
+      if (signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to load graph');
       setLlmInsightLoading(false);
       setLoading(false);
     }
-  }, [fabricId, activeView]);
+  }, [fabricId, requestedView]);
 
   useEffect(() => {
-    loadGraph();
+    const controller = new AbortController();
+    loadGraph(controller.signal);
+    return () => controller.abort();
   }, [loadGraph, graphReloadKey]);
 
   // Canonical focus: use persisted Postgres neighbors (bidirectional) so hops
@@ -455,6 +446,7 @@ const FabricKnowledgeGraph: React.FC = () => {
           `api/v1/graph/fabrics/${fabricId}/graph/neighbors/${encodeURIComponent(selectedNode.id)}?hops=${focusHops}${versionQs}`
         );
         const payload = await response.json();
+        if (cancelled) return;
         if (!response.ok || !payload?.success) {
           setServerFocusIds(null);
           return;
@@ -492,58 +484,36 @@ const FabricKnowledgeGraph: React.FC = () => {
     [graphType, nodes, edges]
   );
 
+  const focusId = focusHops ? selectedNode?.id : undefined;
   const relationFilteredGraph = useMemo(() => {
     const knownIds = new Set(nodes.map((n) => n.id));
-    let relationFiltered = edges.filter((e) => {
-      const src = typeof e.source === 'string' ? e.source : e.source?.id;
-      const dst = typeof e.target === 'string' ? e.target : e.target?.id;
+    const relationFiltered = edges.filter((e) => {
+      const src = e.source;
+      const dst = e.target;
       if (!src || !dst || !knownIds.has(src) || !knownIds.has(dst)) return false;
+      if (graphType !== 'exploratory') return true;
       if (e.relation === 'mentions') return showMentions;
       if (e.relation === 'related_to') return showRelated;
       return showOtherRelations;
     });
 
-    let nodesAllowed = new Set(nodes.map((n) => n.id));
-
-    if (focusHops > 0 && selectedNode) {
-      if (serverFocusIds && serverFocusIds.size > 0) {
-        nodesAllowed = new Set(serverFocusIds);
-      } else {
-        const adjacency = new Map<string, Set<string>>();
-        for (const edge of relationFiltered) {
-          const src = typeof edge.source === 'string' ? edge.source : edge.source.id;
-          const dst = typeof edge.target === 'string' ? edge.target : edge.target.id;
-          if (!adjacency.has(src)) adjacency.set(src, new Set());
-          if (!adjacency.has(dst)) adjacency.set(dst, new Set());
-          adjacency.get(src)!.add(dst);
-          adjacency.get(dst)!.add(src);
+    if (!focusId) return { nodes, edges: relationFiltered };
+    const nodesAllowed = serverFocusIds ?? new Set([focusId]);
+    if (!serverFocusIds) {
+      // At most two hops. Scan once per hop instead of building a full adjacency index.
+      for (let hop = 0; hop < focusHops; hop++) {
+        const previous = new Set(nodesAllowed);
+        for (const { source, target } of relationFiltered) {
+          if (previous.has(source)) nodesAllowed.add(target);
+          if (previous.has(target)) nodesAllowed.add(source);
         }
-        const visited = new Set<string>([selectedNode.id]);
-        let frontier = new Set<string>([selectedNode.id]);
-        for (let hop = 0; hop < focusHops; hop += 1) {
-          const next = new Set<string>();
-          frontier.forEach((id) => {
-            (adjacency.get(id) || new Set()).forEach((nbr) => {
-              if (!visited.has(nbr)) {
-                visited.add(nbr);
-                next.add(nbr);
-              }
-            });
-          });
-          frontier = next;
-        }
-        nodesAllowed = visited;
       }
-      relationFiltered = relationFiltered.filter((e) => {
-        const src = typeof e.source === 'string' ? e.source : e.source.id;
-        const dst = typeof e.target === 'string' ? e.target : e.target.id;
-        return nodesAllowed.has(src) && nodesAllowed.has(dst);
-      });
     }
-
-    const nodeFiltered = nodes.filter((n) => nodesAllowed.has(n.id));
-    return { nodes: nodeFiltered, edges: relationFiltered };
-  }, [nodes, edges, showMentions, showRelated, showOtherRelations, focusHops, selectedNode, serverFocusIds]);
+    return {
+      nodes: nodes.filter(n => nodesAllowed.has(n.id)),
+      edges: relationFiltered.filter(e => nodesAllowed.has(e.source) && nodesAllowed.has(e.target)),
+    };
+  }, [nodes, edges, graphType, showMentions, showRelated, showOtherRelations, focusHops, focusId, serverFocusIds]);
 
   const visibleGraph = useMemo(() => {
     if (!showPharmaGraphUi || pharmaLens === 'full') return relationFilteredGraph;
@@ -554,61 +524,19 @@ const FabricKnowledgeGraph: React.FC = () => {
       }
     });
     const lensNodes = relationFilteredGraph.nodes.filter((n) => allowedIds.has(n.id));
-    const idSet = new Set(lensNodes.map((n) => n.id));
-    const lensEdges = relationFilteredGraph.edges.filter((e) => {
-      const src = typeof e.source === 'string' ? e.source : e.source.id;
-      const dst = typeof e.target === 'string' ? e.target : e.target.id;
-      return idSet.has(src) && idSet.has(dst);
-    });
+    const lensEdges = relationFilteredGraph.edges.filter(e => allowedIds.has(e.source) && allowedIds.has(e.target));
     return { nodes: lensNodes, edges: lensEdges };
   }, [relationFilteredGraph, showPharmaGraphUi, pharmaLens]);
 
-  const nodeConnectionMap = useMemo(() => {
-    const map = new Map<string, { degree: number; totalWeight: number; relationTypes: Set<string> }>();
-    visibleGraph.nodes.forEach((node) => {
-      map.set(node.id, { degree: 0, totalWeight: 0, relationTypes: new Set<string>() });
-    });
-    visibleGraph.edges.forEach((edge) => {
-      const src = typeof edge.source === 'string' ? edge.source : edge.source.id;
-      const dst = typeof edge.target === 'string' ? edge.target : edge.target.id;
-      const entrySrc = map.get(src);
-      const entryDst = map.get(dst);
-      if (entrySrc) {
-        entrySrc.degree += 1;
-        entrySrc.totalWeight += Number(edge.weight || 0);
-        entrySrc.relationTypes.add(edge.relation);
-      }
-      if (entryDst) {
-        entryDst.degree += 1;
-        entryDst.totalWeight += Number(edge.weight || 0);
-        entryDst.relationTypes.add(edge.relation);
-      }
-    });
-    return map;
-  }, [visibleGraph]);
+  useEffect(() => {
+    if (selectedEdge && !visibleGraph.edges.includes(selectedEdge)) setSelectedEdge(null);
+  }, [selectedEdge, visibleGraph]);
 
-  const selectedNodeStats = useMemo(() => {
-    if (!selectedNode) return null;
-    const stats = nodeConnectionMap.get(selectedNode.id);
-    if (!stats) return { degree: 0, totalWeight: 0, relationTypes: 0 };
-    return {
-      degree: stats.degree,
-      totalWeight: Number(stats.totalWeight.toFixed(2)),
-      relationTypes: stats.relationTypes.size,
-    };
-  }, [selectedNode, nodeConnectionMap]);
-
-  const applyZoom = (factor: number) => {
-    if (!svgRef.current || !zoomBehaviorRef.current) return;
-    const svg = d3.select(svgRef.current);
-    svg.transition().duration(220).call(zoomBehaviorRef.current.scaleBy, factor);
-  };
-
-  const resetZoom = () => {
-    if (!svgRef.current || !zoomBehaviorRef.current) return;
-    const svg = d3.select(svgRef.current);
-    svg.transition().duration(240).call(zoomBehaviorRef.current.transform, d3.zoomIdentity);
-  };
+  const degree = useMemo(() => {
+    if (!selectedNode) return 0;
+    return visibleGraph.edges.reduce((sum, e) =>
+      sum + Number(e.source === selectedNode.id) + Number(e.target === selectedNode.id), 0);
+  }, [selectedNode, visibleGraph]);
 
   const startRename = () => {
     setRenameError(null);
@@ -692,225 +620,6 @@ const FabricKnowledgeGraph: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    selectedNodeRef.current = selectedNode;
-  }, [selectedNode]);
-
-  useEffect(() => {
-    if (!svgRef.current) return;
-    const svg = d3.select(svgRef.current);
-    svg.selectAll('*').remove();
-
-    const width = 1280;
-    const height = 760;
-    svg.attr('viewBox', `0 0 ${width} ${height}`);
-    svg.style('background', 'radial-gradient(circle at 20% 20%, #1f2937 0%, #0b1020 55%, #060913 100%)');
-
-    const defs = svg.append('defs');
-    const edgeGlow = defs.append('filter').attr('id', 'edge-glow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
-    edgeGlow.append('feGaussianBlur').attr('stdDeviation', 1.2).attr('result', 'blur');
-    edgeGlow.append('feMerge').selectAll('feMergeNode').data(['blur', 'SourceGraphic']).join('feMergeNode').attr('in', (d) => d);
-    const nodeShadow = defs.append('filter').attr('id', 'node-shadow').attr('x', '-60%').attr('y', '-60%').attr('width', '220%').attr('height', '220%');
-    nodeShadow.append('feDropShadow').attr('dx', 0).attr('dy', 1).attr('stdDeviation', 1.4).attr('flood-color', '#020617').attr('flood-opacity', 0.55);
-    const entityGradient = defs.append('radialGradient').attr('id', 'entity-gradient');
-    entityGradient.append('stop').attr('offset', '0%').attr('stop-color', '#a5f3fc');
-    entityGradient.append('stop').attr('offset', '65%').attr('stop-color', '#22d3ee');
-    entityGradient.append('stop').attr('offset', '100%').attr('stop-color', '#0891b2');
-    const fabricGradient = defs.append('radialGradient').attr('id', 'fabric-gradient');
-    fabricGradient.append('stop').attr('offset', '0%').attr('stop-color', '#fde68a');
-    fabricGradient.append('stop').attr('offset', '65%').attr('stop-color', '#f59e0b');
-    fabricGradient.append('stop').attr('offset', '100%').attr('stop-color', '#b45309');
-    const collectionGradient = defs.append('radialGradient').attr('id', 'collection-gradient');
-    collectionGradient.append('stop').attr('offset', '0%').attr('stop-color', '#6ee7b7');
-    collectionGradient.append('stop').attr('offset', '100%').attr('stop-color', '#059669');
-    const classGradient = defs.append('radialGradient').attr('id', 'class-gradient');
-    classGradient.append('stop').attr('offset', '0%').attr('stop-color', '#c4b5fd');
-    classGradient.append('stop').attr('offset', '100%').attr('stop-color', '#7c3aed');
-
-    const root = svg.append('g');
-    rootGroupRef.current = root;
-    let lastZoomLabel = '';
-    const zoomBehavior = d3
-      .zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.25, 3.4])
-      .on('zoom', (event) => {
-        root.attr('transform', event.transform);
-        // Update DOM label directly — avoid React re-renders on every pan/zoom frame.
-        const next = Number(event.transform.k.toFixed(2)).toFixed(2);
-        if (next !== lastZoomLabel) {
-          lastZoomLabel = next;
-          if (zoomLabelRef.current) zoomLabelRef.current.textContent = `Zoom ${next}x`;
-        }
-      })
-      .on('end', (event) => {
-        setZoomLevel(Number(event.transform.k.toFixed(2)));
-      });
-    zoomBehaviorRef.current = zoomBehavior;
-    svg.call(zoomBehavior);
-
-    const simulation = d3
-      .forceSimulation<GraphNode>(visibleGraph.nodes)
-      .force(
-        'link',
-        d3
-          .forceLink<GraphNode, GraphEdge>(visibleGraph.edges)
-          .id((d) => d.id)
-          .distance((d) => (d.relation === 'mentions' ? 105 : 70))
-      )
-      .force('charge', d3.forceManyBody().strength(-270))
-      .force('center', d3.forceCenter(width / 2, height / 2))
-      .force('collision', d3.forceCollide<GraphNode>().radius((d) => {
-        if (d.type === 'fabric') return 30;
-        if (d.type === 'collection' || d.type === 'class') return 18;
-        return 12 + Math.min(d.weight, 8);
-      }))
-      .alphaDecay(0.06)
-      .velocityDecay(0.35)
-      .alphaMin(0.02);
-
-    const link = root
-      .append('g')
-      .attr('stroke-opacity', 0.75)
-      .attr('filter', 'url(#edge-glow)')
-      .selectAll('line')
-      .data(visibleGraph.edges)
-      .join('line')
-      .attr('stroke', (d) => {
-        if (d.relation === 'mentions') return '#22d3ee';
-        if (d.relation === 'related_to') return '#c084fc';
-        if (d.relation === 'references' || d.relation === 'contains' || d.relation === 'includes') return '#34d399';
-        return '#fbbf24';
-      })
-      .attr('stroke-width', (d) => {
-        if (d.relation === 'mentions') return Math.max(1.1, Math.min(3.2, d.weight * 0.25));
-        if (d.relation === 'related_to') return Math.max(1.2, Math.min(3.6, d.weight * 0.3));
-        return 2.4;
-      })
-      .attr('stroke-linecap', 'round')
-      .style('cursor', 'pointer')
-      .on('click', (event, d) => {
-        event.stopPropagation();
-        setSelectedEdge(d);
-        setSelectedNode(null);
-      });
-
-    const linkDirection = root
-      .append('g')
-      .selectAll('circle')
-      .data(visibleGraph.edges)
-      .join('circle')
-      .attr('r', 2.3)
-      .attr('fill', '#e2e8f0')
-      .attr('opacity', 0.75);
-
-    const dragBehavior = d3
-      .drag<SVGCircleElement, GraphNode>()
-      .on('start', (event, d) => {
-        if (!event.active) simulation.alphaTarget(0.2).restart();
-        d.fx = d.x;
-        d.fy = d.y;
-      })
-      .on('drag', (event, d) => {
-        d.fx = event.x;
-        d.fy = event.y;
-      })
-      .on('end', (event, d) => {
-        if (!event.active) simulation.alphaTarget(0);
-        d.fx = null;
-        d.fy = null;
-      });
-
-    const node = root
-      .append('g')
-      .selectAll<SVGCircleElement, GraphNode>('circle')
-      .data(visibleGraph.nodes)
-      .join('circle')
-      .attr('r', (d) => {
-        if (d.type === 'fabric') return 18;
-        if (d.type === 'collection' || d.type === 'class') return Math.max(10, Math.min(16, 8 + Math.log10(Math.max(d.weight, 1)) * 4));
-        return Math.max(6, Math.min(12, 5 + Math.min(d.weight, 8) * 0.35));
-      })
-      .attr('fill', (d) => {
-        if (searchTerm.trim() && d.label.toLowerCase().includes(searchTerm.toLowerCase())) return '#f43f5e';
-        if (d.type === 'fabric') return 'url(#fabric-gradient)';
-        if (d.type === 'collection') return 'url(#collection-gradient)';
-        if (d.type === 'class') return 'url(#class-gradient)';
-        return 'url(#entity-gradient)';
-      })
-      .attr('stroke', '#e2e8f0')
-      .attr('stroke-width', 1.2)
-      .attr('filter', 'url(#node-shadow)')
-      .on('click', (_, d) => {
-        setSelectedNode(d);
-        setSelectedEdge(null);
-      })
-      .call(dragBehavior);
-
-    const pulseNode = root
-      .append('g')
-      .attr('pointer-events', 'none')
-      .append('circle')
-      .attr('fill', 'none')
-      .attr('stroke', '#67e8f9')
-      .attr('stroke-width', 1.6)
-      .attr('opacity', 0.9)
-      .attr('display', 'none');
-
-    node.append('title').text((d) => `${d.label} (${d.type})`);
-
-    const labels = root
-      .append('g')
-      .selectAll('text')
-      .data(visibleGraph.nodes)
-      .join('text')
-      .text((d) => d.label)
-      .attr('font-size', (d) => (d.type === 'fabric' || d.type === 'collection' || d.type === 'class' ? 12 : 10))
-      .attr('font-weight', (d) => (d.type === 'fabric' || d.type === 'collection' || d.type === 'class' ? 700 : 400))
-      .attr('fill', '#f8fafc')
-      .attr('pointer-events', 'none');
-
-    simulation.on('tick', () => {
-      link
-        .attr('x1', (d) => (d.source as GraphNode).x || 0)
-        .attr('y1', (d) => (d.source as GraphNode).y || 0)
-        .attr('x2', (d) => (d.target as GraphNode).x || 0)
-        .attr('y2', (d) => (d.target as GraphNode).y || 0);
-      linkDirection
-        .attr('cx', (d) => {
-          const sx = (d.source as GraphNode).x || 0;
-          const tx = (d.target as GraphNode).x || 0;
-          return sx + (tx - sx) * 0.7;
-        })
-        .attr('cy', (d) => {
-          const sy = (d.source as GraphNode).y || 0;
-          const ty = (d.target as GraphNode).y || 0;
-          return sy + (ty - sy) * 0.7;
-        });
-      node.attr('cx', (d) => d.x || 0).attr('cy', (d) => d.y || 0);
-      const selectedId = selectedNodeRef.current?.id;
-      const selected = selectedId ? visibleGraph.nodes.find((n) => n.id === selectedId) : undefined;
-      if (selected) {
-        pulseNode
-          .attr('display', null)
-          .attr('cx', selected.x || 0)
-          .attr('cy', selected.y || 0)
-          .attr('r', 16);
-      } else {
-        pulseNode.attr('display', 'none');
-      }
-      labels.attr('x', (d) => (d.x || 0) + 8).attr('y', (d) => (d.y || 0) + 4);
-    });
-
-    simulation.on('end', () => {
-      simulation.stop();
-    });
-
-    return () => {
-      pulseNode.interrupt();
-      simulation.stop();
-    };
-  }, [visibleGraph, searchTerm]);
-
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-[#cbd5e1] [&_.bg-white]:bg-[#10141d]/75 [&_.bg-gray-50]:bg-white/[0.03] [&_.bg-gray-100]:bg-[#101822] [&_.text-gray-900]:text-[#e8edf4] [&_.text-gray-800]:text-[#cbd5e1] [&_.text-gray-700]:text-[#cbd5e1] [&_.text-gray-600]:text-[#8b9cb0] [&_.text-gray-500]:text-[#8b9cb0] [&_.text-gray-400]:text-[#8b9cb0] [&_.border-gray-200]:border-[rgba(148,163,184,0.11)] [&_.border-gray-300]:border-[rgba(148,163,184,0.2)] [&_input]:bg-[#10141d]/70 [&_input]:text-[#e8edf4] [&_input]:border-[rgba(148,163,184,0.2)] [&_input]:placeholder:text-[#8b9cb0] [&_select]:bg-[#10141d]/70 [&_select]:text-[#e8edf4] [&_select]:border-[rgba(148,163,184,0.2)]">
       <div className="flex items-center justify-between mb-6">
@@ -988,15 +697,6 @@ const FabricKnowledgeGraph: React.FC = () => {
       {loading && <p className="text-gray-600">Building graph from fabric data...</p>}
       {error && <p className="text-red-600">{error}</p>}
 
-      {!loading && !error && fabricId && (
-        <FabricPlatformPanel
-          fabricId={fabricId}
-          ontologyProjectId={fabricDetails?.ontology_project_id}
-          approvedOntologyVersionId={ontologyVersionId || fabricDetails?.approved_ontology_version_id}
-          onGraphUpdated={() => setGraphReloadKey((k) => k + 1)}
-        />
-      )}
-
       {!loading && !error && (
         <>
           {availableViews.length > 0 && (
@@ -1006,7 +706,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                 <button
                   key={v.id}
                   type="button"
-                  onClick={() => setActiveView(v.id)}
+                  onClick={() => { if (activeView !== v.id) setRequestedView(v.id); }}
                   className={`rounded-full border px-3 py-1 text-xs ${
                     activeView === v.id
                       ? 'border-[rgba(94,200,242,0.45)] bg-[rgba(94,200,242,0.18)] text-[#cfefff]'
@@ -1018,6 +718,165 @@ const FabricKnowledgeGraph: React.FC = () => {
                 </button>
               ))}
             </div>
+          )}
+
+          <GraphCanvas
+            name={fabricName} nodes={nodes} edges={edges} visible={visibleGraph}
+            selectedNode={selectedNode} selectedEdge={selectedEdge}
+            onSelect={selectItem} legend={legendItems}
+          >
+            <select aria-label="Focus neighborhood" value={focusHops}
+              onChange={e => {
+                setServerFocusIds(null);
+                setFocusHops(Number(e.target.value) as 0 | 1 | 2);
+              }}
+              className="h-9 rounded-lg border px-2">
+              <option value={0}>All nodes</option>
+              <option value={1}>Focus: 1 hop</option>
+              <option value={2}>Focus: 2 hops</option>
+            </select>
+            {focusHops > 0 && !selectedNode && <span className="text-xs text-cyan-200">Select a node to focus</span>}
+            {graphType === 'exploratory' && (
+              <>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={showMentions} onChange={e => setShowMentions(e.target.checked)} /> Mentions</label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={showRelated} onChange={e => setShowRelated(e.target.checked)} /> Related to</label>
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={showOtherRelations} onChange={e => setShowOtherRelations(e.target.checked)} /> Other</label>
+              </>
+            )}
+            {showPharmaGraphUi && (
+              <select aria-label="Pharma lens" value={pharmaLens} className="h-9 max-w-[190px] rounded-lg border px-2"
+                onChange={e => { selectItem(null, null); setPharmaLens(e.target.value as PharmaGraphLens); }}>
+                {PHARMA_GRAPH_VIEWS.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+              </select>
+            )}
+          </GraphCanvas>
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-5">
+              <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Brief</p>
+                <span className="rounded-full border border-[rgba(94,200,242,0.35)] bg-[rgba(94,200,242,0.12)] px-2 py-0.5 text-[10px] text-[#9adfff]">Live</span>
+              </div>
+              <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Key Insights</h3>
+              <div className="mt-3 max-h-[320px] overflow-auto text-[13px] leading-relaxed text-[#d5deea]">
+                {llmInsightLoading && !llmInsight?.generated
+                  ? 'Generating insights…'
+                  : renderLlmGraphInsight(llmInsight?.summary || 'No insight available yet.')}
+              </div>
+            </section>
+
+            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-3">
+              <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Connections</p>
+              <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Top Entities</h3>
+              <div className="mt-3 max-h-[320px] space-y-1.5 overflow-auto">
+                {(analytics?.top_entities || []).length === 0 && (
+                  <p className="text-[12px] text-[#8b9cb0]">Entities appear after the graph is published.</p>
+                )}
+                {(analytics?.top_entities || []).map((entity) => (
+                  <div key={`${entity.type || 'node'}-${entity.label}`} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#101822] px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <span className="block truncate text-[12px] text-[#e8edf4]">{entity.label}</span>
+                      {(entity.type || entity.group) && (
+                        <span className="block truncate text-[10px] text-[#8b9cb0]">
+                          {[entity.type, entity.group].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-[12px] font-semibold tabular-nums text-[#d7cff5]">{entity.weight}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-4">
+              <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Selection</p>
+              <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Inspector</h3>
+              <div className="mt-3 max-h-[320px] overflow-auto text-[12px] leading-relaxed text-[#d5deea]">
+                {selectedNode ? (
+                  <>
+                    <p>Label: <span className="font-semibold text-[#9adfff]">{selectedNode.label}</span></p>
+                    <p>Type: <span className="font-semibold text-[#9af0ca]">{selectedNode.type}</span></p>
+                    {selectedNode.group && (
+                      <p>Group: <span className="font-semibold text-[#f3d48a]">{selectedNode.group}</span></p>
+                    )}
+                    <p>Connections: <span className="font-semibold text-[#d7cff5]">{degree}</span></p>
+                    {selectedNode.properties && Object.keys(selectedNode.properties).length > 0 && (
+                      <div className="mt-2 space-y-1 border-t border-white/10 pt-2">
+                        <p className="text-[10px] uppercase tracking-[0.16em] text-[#8b9cb0]">Properties</p>
+                        {Object.entries(selectedNode.properties).map(([key, value]) => {
+                          if (key === 'fields' && value && typeof value === 'object') {
+                            return (
+                              <div key={key} className="space-y-0.5">
+                                <p className="text-[10px] text-[#8b9cb0]">fields</p>
+                                {Object.entries(value as Record<string, unknown>).slice(0, 8).map(([fk, fv]) => (
+                                  <p key={fk} className="pl-2"><span className="text-[#8b9cb0]">{fk}:</span> {String(fv)}</p>
+                                ))}
+                              </div>
+                            );
+                          }
+                          const shown = Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
+                          return (
+                            <p key={key} className="break-words"><span className="text-[#8b9cb0]">{key}:</span> {shown.slice(0, 160)}</p>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                ) : selectedEdge ? (
+                  <>
+                    <p>Relation: <span className="font-semibold text-[#9adfff]">{selectedEdge.relation}</span></p>
+                    <p>
+                      From → To:{' '}
+                      <span className="font-semibold text-[#9af0ca]">
+                        {selectedEdge.source}
+                        {' → '}
+                        {selectedEdge.target}
+                      </span>
+                    </p>
+                    {selectedEdge.properties && Object.keys(selectedEdge.properties).length > 0 && (
+                      <div className="mt-2 space-y-1 border-t border-white/10 pt-2">
+                        <p className="text-[10px] uppercase tracking-[0.16em] text-[#8b9cb0]">Evidence</p>
+                        {selectedEdge.properties.confidence != null && (
+                          <p className="text-[#9af0ca]">
+                            confidence: <span className="font-semibold">{Number(selectedEdge.properties.confidence).toFixed(3)}</span>
+                          </p>
+                        )}
+                        {selectedEdge.properties.evidence != null && selectedEdge.properties.evidence !== '' && (
+                          <p className="break-words"><span className="text-[#8b9cb0]">evidence:</span> {String(selectedEdge.properties.evidence).slice(0, 220)}</p>
+                        )}
+                        {Object.entries(selectedEdge.properties).map(([key, value]) => {
+                          if (value == null || value === '' || key === 'confidence' || key === 'evidence') return null;
+                          const shown = Array.isArray(value) ? value.map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join('; ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
+                          return (
+                            <p key={key} className="break-words"><span className="text-[#8b9cb0]">{key}:</span> {shown.slice(0, 220)}</p>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[#8b9cb0]">Click a node or an edge on the canvas. Its properties and evidence show up here.</p>
+                )}
+              </div>
+            </section>
+          </div>
+
+          <div className="my-4 flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-white/10 bg-[#101822] px-4 py-3 text-xs">
+            <span>Domain: {fabricDetails?.weave_domain || 'generic'}</span>
+            <span>Status: {fabricDetails?.status || '—'}</span>
+            <span>Model: {fabricDetails?.model_status || '—'}</span>
+            <span>Documents: {fabricDetails?.document_count ?? 0}</span>
+            <span>Chunks: {fabricDetails?.total_chunks ?? 0}</span>
+          </div>
+          {fabricId && (
+            <FabricPlatformPanel
+              fabricId={fabricId}
+              ontologyProjectId={fabricDetails?.ontology_project_id}
+              approvedOntologyVersionId={ontologyVersionId || fabricDetails?.approved_ontology_version_id}
+              onGraphUpdated={refreshGraph}
+            />
           )}
 
           {graphNote && (
@@ -1285,18 +1144,7 @@ const FabricKnowledgeGraph: React.FC = () => {
                   </p>
                 </div>
                 <div className="w-full lg:w-72 shrink-0">
-                  <label className="block text-xs font-medium text-gray-600 mb-1">Lens</label>
-                  <select
-                    value={pharmaLens}
-                    onChange={(e) => setPharmaLens(e.target.value as PharmaGraphLens)}
-                    className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-[#10141d]/70 text-[#e8edf4] border-[rgba(148,163,184,0.25)]"
-                  >
-                    {PHARMA_GRAPH_VIEWS.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
+                  <p className="text-xs font-medium text-gray-600">Active lens: {PHARMA_GRAPH_VIEWS.find(v => v.id === pharmaLens)?.label}</p>
                   <p className="text-[11px] text-gray-500 mt-1.5">{PHARMA_GRAPH_VIEWS.find((x) => x.id === pharmaLens)?.hint}</p>
                 </div>
               </div>
@@ -1323,214 +1171,6 @@ const FabricKnowledgeGraph: React.FC = () => {
               </div>
             </div>
           )}
-
-          <div className="bg-white border border-gray-200 rounded-xl p-4 mb-4">
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-              {graphType === 'exploratory' ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    <input id="mentions" type="checkbox" checked={showMentions} onChange={(e) => setShowMentions(e.target.checked)} />
-                    <label htmlFor="mentions" className="text-sm text-gray-700">Show `mentions`</label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input id="related" type="checkbox" checked={showRelated} onChange={(e) => setShowRelated(e.target.checked)} />
-                    <label htmlFor="related" className="text-sm text-gray-700">Show `related_to`</label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input id="other-relations" type="checkbox" checked={showOtherRelations} onChange={(e) => setShowOtherRelations(e.target.checked)} />
-                    <label htmlFor="other-relations" className="text-sm text-gray-700">Show other relations</label>
-                  </div>
-                </>
-              ) : (
-                <div className="md:col-span-3 text-sm text-gray-600">
-                  {graphType === 'canonical'
-                    ? 'Ontology class relationships (approved). Switch to Data view for measured tables and sample rows.'
-                    : graphType === 'profiled_schema'
-                    ? 'Tables, foreign keys measured by value overlap, and sample instance rows from the table store.'
-                    : graphType === 'stale_schema'
-                    ? 'Rebuild this fabric to unlock measured foreign keys and sample instances.'
-                    : 'Structured relationships for this fabric.'}
-                </div>
-              )}
-              <div>
-                <input
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search entity..."
-                  className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-                />
-              </div>
-              <div>
-                <select
-                  value={focusHops}
-                  onChange={(e) => setFocusHops(Number(e.target.value) as 0 | 1 | 2)}
-                  className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2"
-                >
-                  <option value={0}>Focus: Off</option>
-                  <option value={1}>Focus: 1-hop from selected</option>
-                  <option value={2}>Focus: 2-hop from selected</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div className="relative overflow-hidden rounded-[28px] border border-white/15 bg-[#070b12] p-2 shadow-[0_24px_80px_rgba(0,0,0,0.35)]">
-            <svg ref={svgRef} className="w-full h-[72vh] min-h-[560px] max-h-[820px]" />
-
-            <div className="absolute top-3 left-3 rounded-xl p-3 border border-cyan-300/20 bg-[#0b1020] w-[250px]">
-              <h3 className="text-xs font-semibold text-white mb-1">Fabric Details</h3>
-              <p className="text-xs text-slate-100/90">weave. domain: <span className="font-semibold text-violet-200">{fabricDetails?.weave_domain || 'generic'}</span></p>
-              <p className="text-xs text-slate-100/90">Status: <span className="font-semibold text-cyan-200">{fabricDetails?.status || '-'}</span></p>
-              <p className="text-xs text-slate-100/90">Model: <span className="font-semibold text-fuchsia-200">{fabricDetails?.model_status || '-'}</span></p>
-              <p className="text-xs text-slate-100/90">Documents: <span className="font-semibold text-emerald-200">{fabricDetails?.document_count ?? 0}</span></p>
-              <p className="text-xs text-slate-100/90">Chunks: <span className="font-semibold text-amber-200">{fabricDetails?.total_chunks ?? 0}</span></p>
-            </div>
-
-            <div className="absolute top-3 right-3 rounded-xl border border-[rgba(148,163,184,0.25)] bg-[#0b0f16] px-2 py-2">
-              <div ref={zoomLabelRef} className="text-[11px] text-[#8b9cb0] mb-1">Zoom {zoomLevel.toFixed(2)}x</div>
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => applyZoom(0.82)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-[#101822]">-</button>
-                <button type="button" onClick={() => applyZoom(1.2)} className="h-8 w-8 rounded border border-[rgba(148,163,184,0.2)] text-sm text-[#cbd5e1] hover:bg-[#101822]">+</button>
-                <button type="button" onClick={resetZoom} className="h-8 px-2 rounded border border-[rgba(148,163,184,0.2)] text-[11px] text-[#cbd5e1] hover:bg-[#101822]">Reset</button>
-              </div>
-            </div>
-
-            {legendItems.length > 0 && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border border-[rgba(148,163,184,0.22)] bg-[#0b0f16] px-3 py-2 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#9fb0c5] max-w-[90%]">
-                {legendItems.map((item) => (
-                  <span key={item.key} className="inline-flex items-center gap-1">
-                    {item.kind === 'node' ? (
-                      <span className={`h-2.5 w-2.5 rounded-full ${item.swatchClass}`} />
-                    ) : (
-                      <span className={`h-0.5 w-5 ${item.swatchClass}`} />
-                    )}
-                    {item.label}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {visibleGraph.nodes.length === 0 && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="rounded-lg border border-[rgba(148,163,184,0.22)] bg-[#0b0f16]/90 px-4 py-2 text-sm text-[#9fb0c5]">
-                  No nodes visible with current filters. Adjust relation filters or focus hops.
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-5">
-              <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Brief</p>
-                <span className="rounded-full border border-[rgba(94,200,242,0.35)] bg-[rgba(94,200,242,0.12)] px-2 py-0.5 text-[10px] text-[#9adfff]">Live</span>
-              </div>
-              <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Key Insights</h3>
-              <div className="mt-3 max-h-[320px] overflow-auto text-[13px] leading-relaxed text-[#d5deea]">
-                {llmInsightLoading && !llmInsight?.generated
-                  ? 'Generating insights…'
-                  : renderLlmGraphInsight(llmInsight?.summary || 'No insight available yet.')}
-              </div>
-            </section>
-
-            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-3">
-              <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-              <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Connections</p>
-              <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Top Entities</h3>
-              <div className="mt-3 max-h-[320px] space-y-1.5 overflow-auto">
-                {(analytics?.top_entities || []).length === 0 && (
-                  <p className="text-[12px] text-[#8b9cb0]">Entities appear after the graph is published.</p>
-                )}
-                {(analytics?.top_entities || []).map((entity) => (
-                  <div key={`${entity.type || 'node'}-${entity.label}`} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#101822] px-2.5 py-1.5">
-                    <div className="min-w-0">
-                      <span className="block truncate text-[12px] text-[#e8edf4]">{entity.label}</span>
-                      {(entity.type || entity.group) && (
-                        <span className="block truncate text-[10px] text-[#8b9cb0]">
-                          {[entity.type, entity.group].filter(Boolean).join(' · ')}
-                        </span>
-                      )}
-                    </div>
-                    <span className="shrink-0 text-[12px] font-semibold tabular-nums text-[#d7cff5]">{entity.weight}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="relative overflow-hidden rounded-[24px] border border-white/15 bg-[#101822] p-4 shadow-[0_16px_50px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] lg:col-span-4">
-              <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />
-              <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b9cb0]">Selection</p>
-              <h3 className="mt-1 text-[15px] font-semibold tracking-[-0.02em] text-[#e8edf4]">Inspector</h3>
-              <div className="mt-3 max-h-[320px] overflow-auto text-[12px] leading-relaxed text-[#d5deea]">
-                {selectedNode ? (
-                  <>
-                    <p>Label: <span className="font-semibold text-[#9adfff]">{selectedNode.label}</span></p>
-                    <p>Type: <span className="font-semibold text-[#9af0ca]">{selectedNode.type}</span></p>
-                    {selectedNode.group && (
-                      <p>Group: <span className="font-semibold text-[#f3d48a]">{selectedNode.group}</span></p>
-                    )}
-                    <p>Connections: <span className="font-semibold text-[#d7cff5]">{selectedNodeStats?.degree ?? 0}</span></p>
-                    {selectedNode.properties && Object.keys(selectedNode.properties).length > 0 && (
-                      <div className="mt-2 space-y-1 border-t border-white/10 pt-2">
-                        <p className="text-[10px] uppercase tracking-[0.16em] text-[#8b9cb0]">Properties</p>
-                        {Object.entries(selectedNode.properties).map(([key, value]) => {
-                          if (key === 'fields' && value && typeof value === 'object') {
-                            return (
-                              <div key={key} className="space-y-0.5">
-                                <p className="text-[10px] text-[#8b9cb0]">fields</p>
-                                {Object.entries(value as Record<string, unknown>).slice(0, 8).map(([fk, fv]) => (
-                                  <p key={fk} className="pl-2"><span className="text-[#8b9cb0]">{fk}:</span> {String(fv)}</p>
-                                ))}
-                              </div>
-                            );
-                          }
-                          const shown = Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
-                          return (
-                            <p key={key} className="break-words"><span className="text-[#8b9cb0]">{key}:</span> {shown.slice(0, 160)}</p>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
-                ) : selectedEdge ? (
-                  <>
-                    <p>Relation: <span className="font-semibold text-[#9adfff]">{selectedEdge.relation}</span></p>
-                    <p>
-                      From → To:{' '}
-                      <span className="font-semibold text-[#9af0ca]">
-                        {typeof selectedEdge.source === 'string' ? selectedEdge.source : selectedEdge.source.id}
-                        {' → '}
-                        {typeof selectedEdge.target === 'string' ? selectedEdge.target : selectedEdge.target.id}
-                      </span>
-                    </p>
-                    {selectedEdge.properties && Object.keys(selectedEdge.properties).length > 0 && (
-                      <div className="mt-2 space-y-1 border-t border-white/10 pt-2">
-                        <p className="text-[10px] uppercase tracking-[0.16em] text-[#8b9cb0]">Evidence</p>
-                        {selectedEdge.properties.confidence != null && (
-                          <p className="text-[#9af0ca]">
-                            confidence: <span className="font-semibold">{Number(selectedEdge.properties.confidence).toFixed(3)}</span>
-                          </p>
-                        )}
-                        {selectedEdge.properties.evidence != null && selectedEdge.properties.evidence !== '' && (
-                          <p className="break-words"><span className="text-[#8b9cb0]">evidence:</span> {String(selectedEdge.properties.evidence).slice(0, 220)}</p>
-                        )}
-                        {Object.entries(selectedEdge.properties).map(([key, value]) => {
-                          if (value == null || value === '' || key === 'confidence' || key === 'evidence') return null;
-                          const shown = Array.isArray(value) ? value.map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join('; ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
-                          return (
-                            <p key={key} className="break-words"><span className="text-[#8b9cb0]">{key}:</span> {shown.slice(0, 220)}</p>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-[#8b9cb0]">Click a node or an edge on the canvas. Its properties and evidence show up here.</p>
-                )}
-              </div>
-            </section>
-          </div>
 
           <section className="relative mt-4 overflow-hidden rounded-[28px] border border-white/15 bg-[#101822] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.2)]">
             <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent" />

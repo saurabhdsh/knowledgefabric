@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowPathIcon, CheckCircleIcon, CubeIcon } from '@heroicons/react/24/outline';
 import { jobStatusColor, jobTypeLabel, platformApi, PlatformJob } from '../utils/platformApi';
 import RelationshipGovernancePanel from './RelationshipGovernancePanel';
@@ -23,19 +23,29 @@ const FabricPlatformPanel: React.FC<FabricPlatformPanelProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
+  const completedBuilds = useRef<Set<string> | null>(null);
 
   const loadJobs = useCallback(async () => {
     try {
       const data = await platformApi.listFabricJobs(fabricId);
+      // The initial snapshot is history, not a completion event. Replaying it
+      // on mount would cause the graph page to reload itself indefinitely.
+      const seen = completedBuilds.current;
+      const ready = data.filter(j => j.job_type === 'graph_build' && j.status === 'ready' && j.completed_at);
+      const updated = seen && ready.some(j => !seen.has(j.id));
+      completedBuilds.current = seen ?? new Set();
+      ready.forEach(j => completedBuilds.current!.add(j.id));
+      if (updated) onGraphUpdated?.();
       setJobs(data);
       const active = data.some((j) => ['queued', 'running', 'indexing', 'training'].includes(j.status));
       setPolling(active);
     } catch {
       setJobs([]);
     }
-  }, [fabricId]);
+  }, [fabricId, onGraphUpdated]);
 
   useEffect(() => {
+    completedBuilds.current = null;
     loadJobs();
   }, [loadJobs]);
 
@@ -93,13 +103,6 @@ const FabricPlatformPanel: React.FC<FabricPlatformPanelProps> = ({
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    const finished = jobs.find(
-      (j) => j.job_type === 'graph_build' && j.status === 'ready' && j.completed_at,
-    );
-    if (finished && onGraphUpdated) onGraphUpdated();
-  }, [jobs, onGraphUpdated]);
 
   return (
     <div className={`rounded-xl border border-[rgba(94,200,242,0.25)] bg-[rgba(94,200,242,0.06)] ${compact ? 'p-3' : 'p-4 mb-4'}`}>
